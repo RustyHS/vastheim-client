@@ -1,0 +1,54 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Build:  dotnet build -c Release -p:ValheimDir="C:\Program Files (x86)\Steam\steamapps\common\Valheim"
+    Needs:  .NET SDK 8 (or newer), Valheim, BepInEx 5 (BepInExPack Valheim) installed into the Valheim folder.
+    Output: bin\Release\RustyCrowd.dll
+  -->
+
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <AssemblyName>RustyCrowd</AssemblyName>
+    <RootNamespace>RustyCrowd</RootNamespace>
+    <LangVersion>latest</LangVersion>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Optimize>true</Optimize>
+    <DebugType>none</DebugType>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <NoWarn>CS0436;CS1701;CS0618;CS0649;CS0169;CS0414;MSB3277</NoWarn>
+
+    <ValheimDir Condition="'$(ValheimDir)' == ''">C:\Program Files (x86)\Steam\steamapps\common\Valheim</ValheimDir>
+    <ManagedDir Condition="'$(ManagedDir)' == ''">$(ValheimDir)\valheim_Data\Managed</ManagedDir>
+    <BepInExDir Condition="'$(BepInExDir)' == ''">$(ValheimDir)\BepInEx\core</BepInExDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="src\**\*.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Game and mod loader. Nothing here is copied into the output: these files stay where they are on your PC. -->
+    <Reference Include="assembly_valheim"><HintPath>$(ManagedDir)\assembly_valheim.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="assembly_utils"><HintPath>$(ManagedDir)\assembly_utils.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Splatform"><HintPath>$(ManagedDir)\Splatform.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="com.rlabrecque.steamworks.net"><HintPath>$(ManagedDir)\com.rlabrecque.steamworks.net.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="BepInEx"><HintPath>$(BepInExDir)\BepInEx.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="0Harmony"><HintPath>$(BepInExDir)\0Harmony.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="$(ManagedDir)\UnityEngine.dll"><Private>false</Private></Reference>
+    <Reference Include="$(ManagedDir)\UnityEngine.CoreModule.dll"><Private>false</Private></Reference>
+    <Reference Include="$(ManagedDir)\UnityEngine.AnimationModule.dll"><Private>false</Private></Reference>
+    <Reference Include="$(ManagedDir)\UnityEngine.AudioModule.dll"><Private>false</Private></Reference>
+    <Reference Include="$(ManagedDir)\UnityEngine.ClothModule.dll"><Private>false</Private></Reference>
+    <Reference Include="$(ManagedDir)\UnityEngine.IMGUIModule.dll"><Private>false</Private></Reference>
+    <Reference Include="$(ManagedDir)\UnityEngine.ImageConversionModule.dll"><Private>false</Private></Reference>
+    <Reference Include="$(ManagedDir)\UnityEngine.InputLegacyModule.dll"><Private>false</Private></Reference>
+    <Reference Include="$(ManagedDir)\UnityEngine.PhysicsModule.dll"><Private>false</Private></Reference>
+    <Reference Include="$(ManagedDir)\UnityEngine.ScreenCaptureModule.dll"><Private>false</Private></Reference>
+    <Reference Include="$(ManagedDir)\UnityEngine.TextRenderingModule.dll"><Private>false</Private></Reference>
+    <Reference Include="$(ManagedDir)\UnityEngine.UI.dll"><Private>false</Private></Reference>
+  </ItemGroup>
+
+</Project>
