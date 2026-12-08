@@ -16,10 +16,11 @@ namespace RustyCrowd
         public static Vector3 SafeCenter;
         public static string Motd = "";
         public static bool Admin;
+        public static bool PvpForce;         // Server: PvP ist fuer alle an und laesst sich nicht abschalten (Schutzzonen gelten weiter)
         public static int TestTools = -1;    // 1 = Server erlaubt Test-Werkzeuge, 0 = nicht, -1 = Server sagt nichts dazu (aelterer Server)
         public static int Version;           // zaehlt jede neue Einstellung vom Server
 
-        public static void Begin() { Voice = false; SpawnProtect = 0f; SafeRadius = 0f; Motd = ""; Admin = false; }
+        public static void Begin() { Voice = false; SpawnProtect = 0f; SafeRadius = 0f; Motd = ""; Admin = false; PvpForce = false; }
         public static void Reset() { Begin(); VoiceRange = 40f; }
 
         public static void Set(string k, string v)
@@ -36,6 +37,7 @@ namespace RustyCrowd
                     case "safex": SafeCenter.x = float.Parse(v, ci); break;
                     case "safez": SafeCenter.z = float.Parse(v, ci); break;
                     case "motd": Motd = v ?? ""; break;
+                    case "pvpforce": PvpForce = v == "1"; break;
                     case "testtools": TestTools = v == "1" ? 1 : 0; break;
                     case "admin": Admin = v == "1" && CrowdBench.Arg("-crowd_noadmin", "0") == "0"; break;   // Test: so tun, als waere man kein Admin
                 }
@@ -181,7 +183,7 @@ namespace RustyCrowd
         private static string s_title = "", s_text = "";
         private static float s_until, s_start;
         private static AudioSource s_src;
-        private static AudioClip s_chime;
+        private static AudioClip s_chime, s_chimeDown;
         public static int Shown;
 
         public static void Show(string title, string text, float secs, bool chime)
@@ -194,7 +196,7 @@ namespace RustyCrowd
             if (chime) PlayChime();
         }
 
-        public static void PlayChime(float vol = 0.55f)
+        public static void PlayChime(float vol = 0.55f, bool down = false)
         {
             try
             {
@@ -204,19 +206,20 @@ namespace RustyCrowd
                     s_src = go.AddComponent<AudioSource>(); s_src.spatialBlend = 0f; s_src.playOnAwake = false;
                     s_src.bypassReverbZones = true;
                 }
-                if (s_chime == null) s_chime = MakeChime();
-                s_src.PlayOneShot(s_chime, vol * Mathf.Clamp01(CrowdPlugin.CfgVoiceVolume.Value));
+                if (s_chime == null) { s_chime = MakeChime(false); s_chimeDown = MakeChime(true); }
+                s_src.PlayOneShot(down ? s_chimeDown : s_chime, vol * Mathf.Clamp01(CrowdPlugin.CfgVoiceVolume.Value));
             }
             catch (Exception e) { CrowdPlugin.Log.LogWarning("Gong: " + e.Message); }
         }
 
         // Drei Toene wie eine Lautsprecher-Ansage im Stadion/Bahnhof (G4 - C5 - E5), weich ein- und ausklingend
-        private static AudioClip MakeChime()
+        // down = Abschluss-Ton: dieselben drei Toene abwaerts (E5 - C5 - G4)
+        private static AudioClip MakeChime(bool down)
         {
             int rate = 44100; float len = 2.6f;
             int n = (int)(rate * len);
             var d = new float[n];
-            float[] freq = { 392.00f, 523.25f, 659.25f };
+            float[] freq = down ? new[] { 659.25f, 523.25f, 392.00f } : new[] { 392.00f, 523.25f, 659.25f };
             float[] at = { 0f, 0.42f, 0.84f };
             for (int k = 0; k < 3; k++)
             {
@@ -232,7 +235,7 @@ namespace RustyCrowd
             }
             // weiches Ende
             for (int i = n - 4000; i < n; i++) d[i] *= (n - i) / 4000f;
-            var c = AudioClip.Create("vastheim_chime", n, 1, rate, false);
+            var c = AudioClip.Create(down ? "vastheim_chime_down" : "vastheim_chime", n, 1, rate, false);
             c.SetData(d, 0);
             return c;
         }

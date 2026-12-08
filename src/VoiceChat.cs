@@ -164,6 +164,7 @@ namespace RustyCrowd
 
             // Wiedergabe
             foreach (var s in s_streams.Values) s.Tick(now);
+            BroadcastTones(now);
             if (now > s_nextClean)
             {
                 s_nextClean = now + 5f;
@@ -304,6 +305,20 @@ namespace RustyCrowd
             return samples;
         }
 
+        // Sprach-Durchsage: Gong, wenn sie beginnt, und derselbe Gong abwaerts, wenn sie endet - bei allen Zuhoerern und beim Sprecher selbst.
+        // "Ende" erst nach 1,2 s ohne Paket, damit eine Atempause mitten im Satz keinen Abschluss-Ton ausloest.
+        private static bool s_bcOn; private static float s_bcEnded = -10f;
+        private static void BroadcastTones(float now)
+        {
+            bool act = Broadcasting;
+            if (!act) foreach (var s in s_streams.Values) if (s.Broadcast && now - s.LastPacket < 1.2f) { act = true; break; }
+            if (act)
+            {
+                if (!s_bcOn) { s_bcOn = true; if (now - s_bcEnded > 2f) { Announcer.PlayChime(); CrowdPlugin.Log.LogInfo("Sprach-Durchsage: Start-Ton"); } }
+            }
+            else if (s_bcOn) { s_bcOn = false; s_bcEnded = now; Announcer.PlayChime(0.5f, true); CrowdPlugin.Log.LogInfo("Sprach-Durchsage: Abschluss-Ton"); }
+        }
+
         public static bool BroadcastActive(out string who)
         {
             who = "";
@@ -393,6 +408,15 @@ namespace RustyCrowd
         private float m_jitterMs = 120f, m_lastUnder, m_gain = 1f;
         private static readonly float[] s_zero = new float[Chunk];
         private static float[] s_tmpA = new float[1], s_tmpB = new float[1];
+        private static float[] s_zeroLen;
+        private static readonly Dictionary<int, float[]> s_bufs = new Dictionary<int, float[]>();
+        private static float[] Buf(int len)
+        {
+            if (s_bufs.TryGetValue(len, out var b)) return b;
+            if (s_bufs.Count > 512) s_bufs.Clear();
+            b = new float[len]; s_bufs[len] = b;
+            return b;
+        }
 
         public VoiceStream(long uid) { Uid = uid; }
 
@@ -403,7 +427,8 @@ namespace RustyCrowd
             UnityEngine.Object.DontDestroyOnLoad(m_go);
             m_src = m_go.AddComponent<AudioSource>();
             m_clip = AudioClip.Create("voice_" + Uid, Len, 1, VoiceChat.Rate, false);
-            m_clip.SetData(new float[Len], 0);
+            if (s_zeroLen == null || s_zeroLen.Length != Len) s_zeroLen = new float[Len];
+            m_clip.SetData(s_zeroLen, 0);     // sicher still anfangen (ein gemeinsames Null-Feld statt jedes Mal ein neues)
             m_src.clip = m_clip; m_src.loop = true; m_src.playOnAwake = false;
             m_src.dopplerLevel = 0f; m_src.priority = 0; m_src.spread = 0f;
             m_src.rolloffMode = AudioRolloffMode.Linear;
@@ -469,13 +494,15 @@ namespace RustyCrowd
             if (!m_started && m_written < m_read) m_written = m_read;
             int w = (int)(m_written % Len);
             int first = Math.Min(n, Len - w);
-            if (s_tmpA.Length != first) s_tmpA = new float[first];
+            // SetData braucht ein Feld in genau der passenden Laenge. Statt fuer jedes Paket ein neues anzulegen (Steam liefert wechselnde
+            // Laengen -> Dauer-Muell fuer die Speicherbereinigung), die Felder je Laenge behalten.
+            s_tmpA = Buf(first);
             for (int i = 0; i < first; i++) s_tmpA[i] = Mathf.Clamp(pcm[i] * vol, -1f, 1f);
             m_clip.SetData(s_tmpA, w);
             if (first < n)
             {
                 int rest = n - first;
-                if (s_tmpB.Length != rest) s_tmpB = new float[rest];
+                s_tmpB = Buf(rest);
                 for (int i = 0; i < rest; i++) s_tmpB[i] = Mathf.Clamp(pcm[first + i] * vol, -1f, 1f);
                 m_clip.SetData(s_tmpB, 0);
             }
@@ -536,7 +563,9 @@ namespace RustyCrowd
         public void Destroy()
         {
             if (m_go != null) UnityEngine.Object.Destroy(m_go);
-            m_go = null; m_src = null;
+            // der Ton-Puffer ist ein eigenes Unity-Objekt und verschwindet NICHT mit dem Spielobjekt (vorher blieb pro beendetem Sprecher einer liegen)
+            if (m_clip != null) UnityEngine.Object.Destroy(m_clip);
+            m_go = null; m_src = null; m_clip = null; m_started = false;
         }
     }
 }

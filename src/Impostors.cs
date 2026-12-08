@@ -52,7 +52,23 @@ namespace RustyCrowd
             public bool Ready, Failed, Queued;
             public int SubCount;
         }
-        private readonly Dictionary<int, Part> m_parts = new Dictionary<int, Part>();
+        // 07.12. abends (t2mem2): Teile wurden nach der Mesh-ID gemerkt. Bart, Haare, Umhang usw. sind aber pro Spieler-Objekt KOPIEN
+        // ("Beard_01(Clone)(Clone)") -> jeder neue echte Spieler bekam eigene Teile und es wurden alle Bewegungen neu gebacken,
+        // nie wieder freigegeben (27.000 namenlose Meshes nach einem Test, 300.000 nach 13). Jetzt: gleicher Name (ohne "(Clone)"),
+        // gleiche Eckenzahl und Untermeshes = dasselbe Teil.
+        private readonly Dictionary<string, Part> m_parts = new Dictionary<string, Part>();
+        private readonly Dictionary<int, Part> m_partById = new Dictionary<int, Part>();
+        public static long PartKeyShared;
+        public int PartCount => m_parts.Count;
+        private static string StableKey(Mesh m)
+        {
+            string n = m.name ?? "";
+            n = n.Replace("(Clone)", "").Replace(" Instance", "").Trim();
+            // dazu Knochenzahl und Groesse, damit zwei verschiedene Teile mit zufaellig gleichem Namen (z. B. "default") nie verwechselt werden
+            Vector3 sz = m.bounds.size;
+            int bp = 0; try { bp = m.bindposeCount; } catch { }
+            return n + "|" + m.vertexCount + "|" + m.subMeshCount + "|" + bp + "|" + Mathf.RoundToInt(sz.x * 1000f) + "," + Mathf.RoundToInt(sz.y * 1000f) + "," + Mathf.RoundToInt(sz.z * 1000f);
+        }
         private readonly Queue<KeyValuePair<Part, int>> m_queue = new Queue<KeyValuePair<Part, int>>();
         private int m_bakeClip, m_bakeFrame;
         private Part m_baking;
@@ -289,12 +305,21 @@ namespace RustyCrowd
         {
             var mesh = smr.sharedMesh;
             if (mesh == null) return null;
-            int key = mesh.GetInstanceID();
-            if (!m_parts.TryGetValue(key, out var p))
+            int id = mesh.GetInstanceID();
+            if (!m_partById.TryGetValue(id, out var p))
             {
-                p = new Part { Src = mesh, SrcSmr = smr, SrcBones = smr.bones, SrcRoot = smr.rootBone, SubCount = mesh.subMeshCount };
-                m_parts[key] = p;
+                string key = StableKey(mesh);
+                if (!m_parts.TryGetValue(key, out p))
+                {
+                    p = new Part { Src = mesh, SrcSmr = smr, SrcBones = smr.bones, SrcRoot = smr.rootBone, SubCount = mesh.subMeshCount };
+                    m_parts[key] = p;
+                }
+                else PartKeyShared++;
+                if (m_partById.Count > 50000) m_partById.Clear();
+                m_partById[id] = p;
             }
+            // Vorlage war eine Kopie, die inzwischen weg ist -> diese hier nehmen (sonst scheitert das Nachbacken neuer Bewegungen)
+            if (p.Src == null) { p.Src = mesh; if (p.Failed && !p.Ready) p.Failed = false; }
             if (!p.Ready && !p.Failed && !p.Queued)
             {
                 if (p.SrcSmr == null) { p.SrcSmr = smr; p.SrcBones = smr.bones; p.SrcRoot = smr.rootBone; }

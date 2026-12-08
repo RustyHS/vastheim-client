@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.6.1
+- Fixed: in a crowd your memory grew by up to 2 GB per hour. Players far away are drawn with pre-baked animations, and
+  hair, beards and capes are a separate copy for every player, so every new player near you baked all animations again
+  and never freed them. Now identical parts share one set. In a 1,000 player fight memory now stays flat, and the FPS
+  went up by 10-19 %.
+- Fixed: weapon swing trails and big ore rocks left some memory behind every time they disappeared (Valheim only cleans
+  that up once per hour, with a stutter).
+- Graves of other players that just lie there cost much less now: no physics, no shadows beyond 25 m, no particles beyond
+  15 m. With 2,500 graves around you: 27 instead of 20 FPS.
+- F8 (turns the crowd optimizations off for yourself) now only works for admins on Vastheim servers. With 1,000 players
+  around you it tanks your FPS.
+- Fixed: in a dense crowd your FPS and memory slowly got worse over time. Players near you kept switching between full and
+  simplified detail several times per second, and every switch left some memory behind. In a 60 minute test in a crowd of
+  1,000 players the FPS went from 48 to 43 and memory grew by about 19 MB per minute. Now players only switch when they
+  really come closer or move away. In the same crowd the FPS stayed at about 50 over 20 minutes, with almost no memory growth.
+- Fixed: every voice stream that ended left a bit of memory behind.
+- Event: the server can turn on PvP for everyone. Then the PvP switch in your inventory is locked.
+- Event: voice announcements from the admins start and end with a short sound.
+
 ## 0.6.0
 The event features only do something if the server switches them on. On other servers nothing changes.
 - **Proximity voice chat**: hold `B` to talk, you hear people from where they stand. In a crowd you hear the 8 closest voices.

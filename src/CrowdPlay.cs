@@ -19,7 +19,7 @@ namespace RustyCrowd
         public static bool Open;
         public static bool Auto;          // Selbsttest: keine Eingaben annehmen (Fenster liegt im Hintergrund)
 
-        private enum Setup { None, Hill, Battle, Ring, Mobs, Build, Explore, JoinStorm, Logout, Life, Dungeon, Death, Chat, Dig, Ship, Map, Valk, MegaBase, Raid, Spawn, Chaos, SpawnPvp, Farm, Siege, Forest, Magic, Fire, Portals, Capital, Vehicles, Naval, Boss }
+        private enum Setup { None, Hill, Battle, Ring, Mobs, Build, Explore, JoinStorm, Logout, Life, Dungeon, Death, Chat, Dig, Ship, Map, Valk, MegaBase, Raid, Spawn, Chaos, SpawnPvp, Farm, Siege, Forest, Magic, Fire, Portals, Capital, Vehicles, Naval, Boss, Graves, HitMe, Chaos2, Grief, Apocalypse, BigSiege }
 
         private class Test
         {
@@ -97,6 +97,19 @@ namespace RustyCrowd
                 Hint = "Discord-Idee: 30 Bot-Schiffe mit je 8 Mann kreisen, 40 eigene Schiffe liegen um dich und werden angeschoben, alle 3 s zerbricht eins, Gewitter, Feuerbaelle fliegen, 30 % PvP. Auf Ruckler achten." },
             new Test { Name = "Boss: Der Aeltere in der Menge (Beute + Staerke)", Kind = Setup.Boss,
                 Hint = "Der Aeltere erscheint neben dir und wird mit festen Treffern totgeschlagen. Log zeigt Treffer bis zum Tod und die Beute (Vanilla: einer pro Spieler online, max 100). Mit Server -lt_bossnear/-lt_bossmax anders." },
+            // 07.12. abends: Event mit PvP-Pflicht (neue Tests)
+            new Test { Name = "Grabsteine bleiben liegen: Event-Abend im Zeitraffer (PvP-Tode am Spawn)", Kind = Setup.Graves,
+                Hint = "1000 dicht um dich, 40 % kaempfen, 20 Tode pro Sekunde - und die Grabsteine bleiben liegen (wie im Event, wenn keiner sie leert). Nach 10 min liegen ~12.000 Grabsteine um dich. Log alle 30 s: FPS, Grabsteine, Speicher." },
+            new Test { Name = "Du wirst angegriffen: 24 schlagen auf dich ein, 60 schiessen von weiter weg", Kind = Setup.HitMe,
+                Hint = "1000 dicht um dich, 24 stehen im Kreis um dich und schlagen zu, 60 aus 10-30 m treffen dich wie mit Pfeilen (die sind bei dir meist nur Geister). Du bist im Gottmodus. Log: Treffer pro Sekunde, FPS." },
+            new Test { Name = "Event-Abend komplett: alles + Grabsteine bleiben + Portal-Pendler + Angriffe auf dich", Kind = Setup.Chaos2,
+                Hint = "Wie Event-Abend, dazu: Grabsteine bleiben liegen, 6 % pendeln alle 45 s per Portal zu 4 Basen 600 m weg und zurueck, 8 schlagen und 20 schiessen auf dich. Fuer den Dauerlauf." },
+            new Test { Name = "Griefer: einer mauert die Spawn-Steine ein und graebt dort (veraenderter Client)", Kind = Setup.Grief,
+                Hint = "Ein Bot schickt wie ein veraenderter Client 80 Mauerteile im Ring um die Spawn-Steine und 40 Gelaende-Aenderungen in die Schutzzone. Der Server soll sie ablehnen (Server-Log: Schutzzone). Bei dir passiert nichts." },
+            new Test { Name = "Weltuntergang: Stadt brennt, Boss, Magie-Schlacht, Fahrzeuge, Menge, Tode, Pendler - alles auf einmal", Kind = Setup.Apocalypse,
+                Hint = "Discord (Wycked): nicht nur einzeln, sondern alles gleichzeitig. Holzstadt brennt, der Aeltere steht in der Menge, Feuerbaelle + Skelette, Karren/Rammen/Katapulte, Tiere, Bauen, Rufe, Tode mit liegenbleibenden Grabsteinen, Pendler, Angriffe auf dich." },
+            new Test { Name = "Grosse Belagerung: Festung, 60 Rammen schlagen zu, 40 Katapulte feuern, 1000 kaempfen", Kind = Setup.BigSiege,
+                Hint = "Im Video versprochen (Killowatt): Festung mit 15.000 Teilen, davor 60 Rammboecke mit Brennstoff, die gegen die Mauern geschoben werden, dahinter 40 Katapulte mit echten Geschossen, 20 Karren. 1000 Bots, 40 % PvP, Tode. Dein PC ist Besitzer von allem." },
         };
 
         // Mobs fuer den Kampf-Test (dieser PC besitzt und rechnet sie, wie ein echter Spieler)
@@ -638,11 +651,12 @@ namespace RustyCrowd
                 if (tpN > 0) Control("dungeon 0");
                 t.Stats = Measure();
                 t.Result = "Autotest";
+                if (CrowdBench.Arg("-crowd_memtest", "0") != "0") LogMemTest(t.Name);
                 CrowdPlugin.Log.LogInfo("Autotest: " + t.Name + ": " + t.Stats + ", Mobs gespawnt " + m_mobSpawned + ", lebend " + m_mobs.Count);
                 Save();
             }
             StopMobs();
-            Control("build 0"); Control("zonegen 0"); Control("die 0"); Control("shout 0"); Control("dig 0"); Control("flood 0"); Control("ship 0"); Control("killmobs"); Control("formation ring"); Control("bots 300");
+            Control("tomblife 90"); Control("hitme 0"); Control("hop 0"); Control("grief 0"); Control("spam 0"); Control("build 0"); Control("zonegen 0"); Control("die 0"); Control("shout 0"); Control("dig 0"); Control("flood 0"); Control("ship 0"); Control("killmobs"); Control("formation ring"); Control("bots 300");
             CrowdPlugin.Log.LogInfo("Autotest: fertig");
             yield return new WaitForSecondsRealtime(3f);
             Application.Quit();
@@ -680,7 +694,7 @@ namespace RustyCrowd
             var p = Player.m_localPlayer;
             if (p == null) yield break;
             // Reste vom vorigen Test aufraeumen
-            Control("build 0"); Control("zonegen 0"); Control("life 0"); Control("dungeon 0"); Control("die 0"); Control("shout 0"); Control("dig 0"); Control("flood 0"); Control("ship 0"); Control("valk 0");
+            Control("build 0"); Control("zonegen 0"); Control("life 0"); Control("dungeon 0"); Control("die 0"); Control("shout 0"); Control("dig 0"); Control("flood 0"); Control("ship 0"); Control("valk 0"); Control("tomblife 90"); Control("hitme 0"); Control("hop 0"); Control("grief 0"); Control("spam 0");
             try { if (Minimap.instance != null && Minimap.instance.m_mode == Minimap.MapMode.Large) Minimap.instance.SetMapMode(Minimap.MapMode.Small); } catch { }
             if (Auto) Control("bots " + CrowdBench.Arg("-crowd_bots", "1000"));     // Selbsttest: jeder Test beginnt mit allen Bots (nach "Massen-Logout" waren sonst nur noch 200 da)
             StopMobs();
@@ -867,6 +881,61 @@ namespace RustyCrowd
                     Control("shout " + CrowdBench.Arg("-crowd_shout", "8")); Control("die " + CrowdBench.Arg("-crowd_die", "10")); Control("ship 3 8 6");
                     Status(t.Name + ": alles laeuft gleichzeitig. F10 zu und durchlaufen.");
                     break;
+                case Setup.Graves:
+                    Control("formation spawn"); Control("pvp " + CrowdBench.Arg("-crowd_pvp", "0.4")); Control("tomblife 100000"); Control("die " + CrowdBench.Arg("-crowd_gravesdie", "20"));
+                    StartCoroutine(Verlauf(t.Name));
+                    Status(t.Name + ": alle draengen sich um dich, kaempfen und sterben - die Grabsteine bleiben liegen. F10 zu.");
+                    break;
+                case Setup.HitMe:
+                    Control("formation spawn"); Control("pvp 0.3"); Control("hitme " + CrowdBench.Arg("-crowd_hitme", "24 60"));
+                    StartCoroutine(Verlauf(t.Name));
+                    Status(t.Name + ": du wirst von allen Seiten angegriffen (Gottmodus). F10 zu.");
+                    break;
+                case Setup.Chaos2:
+                    Control("formation ring"); Control("life " + CrowdBench.Arg("-crowd_life", "0.15 0.6 3")); Control("build " + CrowdBench.Arg("-crowd_build", "6"));
+                    Control("shout " + CrowdBench.Arg("-crowd_shout", "8")); Control("tomblife 100000"); Control("die " + CrowdBench.Arg("-crowd_die2", "6")); Control("ship 3 8 6");
+                    Control("hop " + CrowdBench.Arg("-crowd_hop", "0.06 600 45")); Control("hitme " + CrowdBench.Arg("-crowd_hitme2", "8 20"));
+                    StartCoroutine(Verlauf(t.Name));
+                    Status(t.Name + ": alles laeuft gleichzeitig, Grabsteine bleiben, Pendler, Angriffe auf dich. F10 zu und durchlaufen.");
+                    break;
+                case Setup.Grief:
+                    Control("formation ring"); Control("grief " + CrowdBench.Arg("-crowd_grief", "80 40")); Control("spam 7 2");
+                    Status(t.Name + ": ein Bot versucht, die Spawn-Steine einzumauern, ein anderer spammt den Chat. In 12 s wird er stummgeschaltet.");
+                    yield return new WaitForSecondsRealtime(12f);
+                    Control("ev mute Bot8"); Control("cheathit 3");
+                    break;
+                case Setup.Apocalypse:
+                    {
+                        float dur = float.Parse(CrowdBench.Arg("-crowd_apodur", "300"), CultureInfo.InvariantCulture);
+                        if (CrowdBase.AliveCount() < 5000)
+                            yield return CrowdBase.Build(spot + new Vector3(-35f, 0f, 0f), int.Parse(CrowdBench.Arg("-crowd_firebase", "8000")), float.Parse(CrowdBench.Arg("-crowd_basems", "10"), CultureInfo.InvariantCulture), st6 => Status(st6));
+                        yield return new WaitForSecondsRealtime(3f);
+                        Control("formation ring"); Control("life " + CrowdBench.Arg("-crowd_life", "0.15 0.6 3")); Control("build " + CrowdBench.Arg("-crowd_build", "6"));
+                        Control("shout " + CrowdBench.Arg("-crowd_shout", "8")); Control("tomblife 100000"); Control("die " + CrowdBench.Arg("-crowd_die2", "6"));
+                        Control("hop " + CrowdBench.Arg("-crowd_hop", "0.06 600 45")); Control("hitme " + CrowdBench.Arg("-crowd_hitme2", "8 20"));
+                        StartCoroutine(CrowdFire.Run(spot + new Vector3(-35f, 0f, 0f), float.Parse(CrowdBench.Arg("-crowd_firerate", "2"), CultureInfo.InvariantCulture), 45f, dur));
+                        StartCoroutine(CrowdMagic.Run(spot + new Vector3(25f, 0f, 20f), float.Parse(CrowdBench.Arg("-crowd_magicrate", "40"), CultureInfo.InvariantCulture), int.Parse(CrowdBench.Arg("-crowd_summons", "100")), dur));
+                        StartCoroutine(CrowdBoss.Run(spot + new Vector3(10f, 0f, -25f), CrowdBench.Arg("-crowd_boss", "gd_king"), float.Parse(CrowdBench.Arg("-crowd_apobosshit", "25"), CultureInfo.InvariantCulture), dur));
+                        StartCoroutine(CrowdVehicles.Run(spot + new Vector3(30f, 0f, -10f), int.Parse(CrowdBench.Arg("-crowd_carts", "40")), int.Parse(CrowdBench.Arg("-crowd_rams", "12")), int.Parse(CrowdBench.Arg("-crowd_catapults", "8")), dur));
+                        StartCoroutine(Verlauf(t.Name));
+                        Status(t.Name + ": alles laeuft gleichzeitig. F10 zu.");
+                    }
+                    break;
+                case Setup.BigSiege:
+                    {
+                        float dur = float.Parse(CrowdBench.Arg("-crowd_apodur", "300"), CultureInfo.InvariantCulture);
+                        if (CrowdBase.AliveCount() < 5000)
+                            yield return CrowdBase.Build(spot, int.Parse(CrowdBench.Arg("-crowd_siegebase", "15000")), float.Parse(CrowdBench.Arg("-crowd_basems", "10"), CultureInfo.InvariantCulture), st7 => Status(st7));
+                        yield return new WaitForSecondsRealtime(4f);
+                        Control("formation spawn"); Control("pvp " + CrowdBench.Arg("-crowd_pvp", "0.4")); Control("die " + CrowdBench.Arg("-crowd_siegedie", "8")); Control("shout 5");
+                        CrowdBase.ResetStats();
+                        float half = Mathf.Ceil(Mathf.Sqrt(int.Parse(CrowdBench.Arg("-crowd_siegebase", "15000")) / 66f)) * 5f;
+                        StartCoroutine(CrowdSiege2.Run(spot, half, int.Parse(CrowdBench.Arg("-crowd_bigrams", "60")), int.Parse(CrowdBench.Arg("-crowd_bigcats", "40")), int.Parse(CrowdBench.Arg("-crowd_bigcarts", "20")), float.Parse(CrowdBench.Arg("-crowd_catevery", "8"), CultureInfo.InvariantCulture), dur));
+                        StartCoroutine(CrowdBase.Raid(float.Parse(CrowdBench.Arg("-crowd_siegefrac", "0.5"), CultureInfo.InvariantCulture), float.Parse(CrowdBench.Arg("-crowd_bigraid", "40"), CultureInfo.InvariantCulture)));
+                        StartCoroutine(Verlauf(t.Name));
+                        Status(t.Name + ": Belagerung laeuft. F10 zu.");
+                    }
+                    break;
                 case Setup.Ring:
                     Control("formation ring");
                     Status(t.Name + ": Bots kommen um dich herum. F10 zu und durchlaufen.");
@@ -946,6 +1015,7 @@ namespace RustyCrowd
                     }
                     CrowdBase.ResetStats();
                     CrowdPlugin.Log.LogInfo("Spieltest: Basis " + CrowdBase.RenderInfo());
+                    try { CrowdPlugin.Log.LogInfo("Spieltest: Sicht-Kontrolle " + CrowdBase.WallDiag(Player.m_localPlayer != null ? Player.m_localPlayer.transform.position : spot)); } catch (Exception e) { CrowdPlugin.Log.LogWarning("Sicht-Kontrolle: " + e.Message); }
                     { string bp = CrowdBench.Arg("-crowd_basephases", ""); if (bp != "") StartCoroutine(CrowdBase.PhaseExperiment(bp)); }
                     Status(t.Name + ": " + CrowdBase.AliveCount() + " Bauteile stehen, Bots um dich herum. F10 zu und durchlaufen.");
                     break;
@@ -972,6 +1042,116 @@ namespace RustyCrowd
             if (s_phases) { Prof.Reset(); PhaseTimer.Slow.Clear(); PhaseTimer.SlowMs = float.Parse(CrowdBench.Arg("-crowd_slowms", "150"), CultureInfo.InvariantCulture); PhaseTimer.CaptureSlow = true; }
             Save();
             m_setup = null;
+        }
+
+        // Speicher nach jedem Test (07.12., -crowd_memtest 1): welche Art Unity-Objekt waechst ueber eine ganze Regression?
+        private static readonly Dictionary<string, int> s_memPrev = new Dictionary<string, int>();
+        private static void LogMemTest(string name)
+        {
+            try
+            {
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                long liveMono = System.GC.GetTotalMemory(true) >> 20;
+                long unity = UnityEngine.Profiling.Profiler.GetTotalAllocatedMemoryLong() >> 20, reserved = UnityEngine.Profiling.Profiler.GetTotalReservedMemoryLong() >> 20;
+                long gfx = UnityEngine.Profiling.Profiler.GetAllocatedMemoryForGraphicsDriver() >> 20;
+                long proc = 0; try { proc = System.Diagnostics.Process.GetCurrentProcess().PrivateMemorySize64 >> 20; } catch { }
+                var counts = new Dictionary<string, int>();
+                long meshMb = 0, texMb = 0;
+                foreach (var m in Resources.FindObjectsOfTypeAll<Mesh>()) { meshMb += UnityEngine.Profiling.Profiler.GetRuntimeMemorySizeLong(m); }
+                foreach (var tx in Resources.FindObjectsOfTypeAll<Texture>()) { texMb += UnityEngine.Profiling.Profiler.GetRuntimeMemorySizeLong(tx); }
+                counts["Netze"] = Resources.FindObjectsOfTypeAll<Mesh>().Length;
+                counts["Texturen"] = Resources.FindObjectsOfTypeAll<Texture>().Length;
+                counts["Materialien"] = Resources.FindObjectsOfTypeAll<Material>().Length;
+                counts["Ton"] = Resources.FindObjectsOfTypeAll<AudioClip>().Length;
+                counts["Spielobjekte"] = Resources.FindObjectsOfTypeAll<GameObject>().Length;
+                counts["Partikel"] = Resources.FindObjectsOfTypeAll<ParticleSystem>().Length;
+                counts["Animatoren"] = Resources.FindObjectsOfTypeAll<Animator>().Length;
+                var sb = new System.Text.StringBuilder();
+                foreach (var kv in counts)
+                {
+                    s_memPrev.TryGetValue(kv.Key, out int pv);
+                    sb.Append(kv.Key).Append(' ').Append(kv.Value);
+                    if (s_memPrev.ContainsKey(kv.Key)) sb.Append(" (").Append(kv.Value - pv >= 0 ? "+" : "").Append(kv.Value - pv).Append(')');
+                    sb.Append(", ");
+                    s_memPrev[kv.Key] = kv.Value;
+                }
+                CrowdPlugin.Log.LogInfo("Speichertest nach \"" + name + "\": Prozess privat " + proc + " MB, Unity " + unity + " (reserviert " + reserved + ", Grafik " + gfx + ") MB, Skripte lebend " + liveMono
+                    + " MB | Netze " + (meshMb >> 20) + " MB, Texturen " + (texMb >> 20) + " MB | " + sb.ToString() + "Objekte in der Szene " + (ZNetScene.instance != null ? ZNetScene.instance.NrOfInstances() : 0)
+                    + ", Welt-Objekte " + (ZDOMan.instance != null ? ZDOMan.instance.NrOfObjects() : 0) + " (" + sw.ElapsedMilliseconds + " ms)");
+                // 07.12. abends: die Zahl der Netze (Meshes) waechst von Test zu Test und faellt nie (t2mem) -> welche Netze sind das?
+                var byName = new Dictionary<string, int>();
+                int noParentRenderer = 0;
+                foreach (var m in Resources.FindObjectsOfTypeAll<Mesh>())
+                {
+                    string nm = m.name;
+                    if (string.IsNullOrEmpty(nm)) nm = "(ohne Namen)";
+                    else { int c = nm.IndexOf(" ("); if (c > 0) nm = nm.Substring(0, c); if (nm.Length > 40) nm = nm.Substring(0, 40); }
+                    if (m.isReadable && (m.hideFlags & HideFlags.DontSave) == 0 && nm == "(ohne Namen)") noParentRenderer++;
+                    byName.TryGetValue(nm, out int k); byName[nm] = k + 1;
+                }
+                var diffs = new List<KeyValuePair<string, int>>();
+                foreach (var kv in byName) { s_meshPrev.TryGetValue(kv.Key, out int pv); if (kv.Value - pv != 0) diffs.Add(new KeyValuePair<string, int>(kv.Key, kv.Value - pv)); }
+                diffs.Sort((x, y) => y.Value.CompareTo(x.Value));
+                var sb2 = new System.Text.StringBuilder();
+                for (int i = 0; i < diffs.Count && i < 12; i++) sb2.Append(diffs[i].Key).Append(' ').Append(diffs[i].Value >= 0 ? "+" : "").Append(diffs[i].Value).Append(" (").Append(byName[diffs[i].Key]).Append("), ");
+                var top = new List<KeyValuePair<string, int>>(byName); top.Sort((x, y) => y.Value.CompareTo(x.Value));
+                var sb3 = new System.Text.StringBuilder();
+                for (int i = 0; i < top.Count && i < 10; i++) sb3.Append(top[i].Key).Append(' ').Append(top[i].Value).Append(", ");
+                CrowdPlugin.Log.LogInfo("Speichertest Netze nach \"" + name + "\": Zuwachs " + sb2.ToString() + "| meiste: " + sb3.ToString() + "| verschiedene Namen " + byName.Count + " | " + TrailMeshFix.Status() + " | Impostor-Teile " + (ImpostorSystem.I != null ? ImpostorSystem.I.PartCount : -1) + " (Kopien zusammengelegt " + ImpostorSystem.PartKeyShared + ")");
+                s_meshPrev.Clear(); foreach (var kv in byName) s_meshPrev[kv.Key] = kv.Value;
+            }
+            catch (System.Exception e) { CrowdPlugin.Log.LogWarning("Speichertest: " + e.Message); }
+        }
+        private static readonly Dictionary<string, int> s_meshPrev = new Dictionary<string, int>();
+
+        // Zeitverlauf fuer lange Tests (07.12.): alle 30 s FPS (Schnitt + schlechtestes Bild), Grabsteine, Objekte, Treffer auf mich, Speicher
+        public static long HitsOnMe;
+        private IEnumerator Verlauf(string name)
+        {
+            int gen = TestGen;
+            float t0 = Time.unscaledTime, w0 = t0; int f0 = Time.frameCount; float worst = 0f; long h0 = HitsOnMe, g0 = GhostHitPatch.Counted;
+            var ci = CultureInfo.InvariantCulture;
+            while (gen == TestGen)
+            {
+                yield return null;
+                float dt = Time.unscaledDeltaTime; if (dt > worst) worst = dt;
+                float el = Time.unscaledTime - w0;
+                if (el < 30f) continue;
+                int fr = Time.frameCount - f0;
+                int tombs = 0, tombsNear = 0, objs = 0;
+                try
+                {
+                    var me = Player.m_localPlayer;
+                    foreach (var ts in UnityEngine.Object.FindObjectsByType<TombStone>(FindObjectsSortMode.None))
+                    {
+                        tombs++;
+                        if (me != null && (ts.transform.position - me.transform.position).sqrMagnitude < 40f * 40f) tombsNear++;
+                    }
+                    if (ZNetScene.instance != null) objs = ZNetScene.instance.NrOfInstances();
+                }
+                catch { }
+                int snd = 0, sndFar = 0; float sndMax = 0f;
+                try
+                {
+                    var me2 = Player.m_localPlayer;
+                    foreach (var z in ZSFX.Instances)
+                    {
+                        if (z == null) continue;
+                        snd++;
+                        if (me2 != null) { float dd = Vector3.Distance(((Component)z).transform.position, me2.transform.position); if (dd > 100f) sndFar++; if (dd > sndMax) sndMax = dd; }
+                    }
+                }
+                catch { }
+                long mono = 0, gc = System.GC.GetTotalMemory(false);
+                try { mono = UnityEngine.Profiling.Profiler.GetTotalAllocatedMemoryLong(); } catch { }
+                long hits = HitsOnMe - h0, gh = GhostHitPatch.Counted - g0;
+                CrowdPlugin.Log.LogInfo("Verlauf: " + name + " | " + (Time.unscaledTime - t0).ToString("0", ci) + " s: FPS " + (fr / el).ToString("0.0", ci)
+                    + ", schlechtestes Bild " + (worst * 1000f).ToString("0", ci) + " ms, Grabsteine " + tombs + " (davon <40 m " + tombsNear + "), Schilder an " + CrowdTombs.TextsOn + ", ohne Physik " + CrowdTombs.FrozenCount + " (wieder an " + CrowdTombs.Unfrozen + ")"
+                    + ", Objekte " + objs + ", Treffer auf mich " + (hits / el).ToString("0.0", ci) + "/s (von Geistern " + (gh / el).ToString("0.0", ci) + "/s, Schutz geblockt " + SpawnGuard.Blocked + ")"
+                    + ", Toene " + snd + " (ueber 100 m weg " + sndFar + ", weitester " + sndMax.ToString("0", ci) + " m)" + ", Speicher Unity " + (mono >> 20) + " MB, verwaltet " + (gc >> 20) + " MB");
+                yield return null;      // das Bild mit dem Zaehlen selbst nicht mitmessen
+                w0 = Time.unscaledTime; f0 = Time.frameCount; worst = 0f; h0 = HitsOnMe; g0 = GhostHitPatch.Counted;
+            }
         }
 
         // Wie weit stecken die sichtbaren Figuren im Boden? (Messung fuer den Selbsttest)
@@ -1304,6 +1484,10 @@ namespace RustyCrowd
             Cursor.visible = true;
             return false;
         }
+
+        [HarmonyPatch(typeof(Character), "RPC_Damage")]
+        [HarmonyPrefix]
+        private static void CountHitOnMe(Character __instance) { if ((object)__instance == Player.m_localPlayer) CrowdPlay.HitsOnMe++; }
 
         [HarmonyPatch(typeof(PlayerController), "TakeInput")]
         [HarmonyPostfix]

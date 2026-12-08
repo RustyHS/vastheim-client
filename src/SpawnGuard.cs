@@ -16,7 +16,8 @@ namespace RustyCrowd
         public static int Blocked, BuildBlocked;
         private static Player s_last;
         private static bool s_wasZone;
-        private static float s_nextZoneMsg;
+        private static float s_nextZoneMsg, s_nextPvp;
+        private static bool s_pvpTold;
 
         public static bool IsProtected => Time.time < ProtectedUntil;
 
@@ -48,6 +49,20 @@ namespace RustyCrowd
                     CrowdPlugin.Log.LogInfo("Spawn-Schutz: " + EventCfg.SpawnProtect.ToString("0") + " s");
                 }
             }
+            // PvP-Zwang (Server-Einstellung): PvP ist fuer alle an. Regelmaessig nachziehen, falls es jemand anders umstellt.
+            if (EventCfg.PvpForce && Time.time > s_nextPvp && !p.InIntro() && !p.IsDead())
+            {
+                s_nextPvp = Time.time + 1f;
+                try
+                {
+                    if (!p.IsPVPEnabled())
+                    {
+                        p.SetPVP(true);
+                        if (!s_pvpTold) { s_pvpTold = true; EventNet.Say("pvp is on for everyone on this server, you can't turn it off (safe zones still protect you)"); }
+                    }
+                }
+                catch { }
+            }
             // Walkuere-Flug zaehlt nicht mit
             if (IsProtected && p.InIntro()) ProtectedUntil = Mathf.Max(ProtectedUntil, Time.time + EventCfg.SpawnProtect);
             InZone = InSafeZone(((Component)p).transform.position);
@@ -75,6 +90,13 @@ namespace RustyCrowd
 
     public static class SpawnGuardPatches
     {
+        // PvP-Zwang: der Schalter im Inventar ist gesperrt
+        [HarmonyPatch(typeof(Player), "CanSwitchPVP"), HarmonyPostfix]
+        private static void NoPvpSwitch(Player __instance, ref bool __result)
+        {
+            if (EventCfg.PvpForce && (object)__instance == Player.m_localPlayer) __result = false;
+        }
+
         // Schaden an der eigenen Figur
         [HarmonyPatch(typeof(Character), "RPC_Damage"), HarmonyPrefix]
         private static bool Damage(Character __instance, HitData hit)

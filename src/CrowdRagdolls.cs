@@ -92,7 +92,13 @@ namespace RustyCrowd
         public static int MaxTexts = 12;
         public static int Tracked, TextsOn;
 
-        private class T { public TombStone Ts; public Behaviour[] Canvases; public ZSyncTransform Sync; public bool Shown = true, SyncOn = true; public float D, Born; }
+        private class T { public TombStone Ts; public Behaviour[] Canvases; public ZSyncTransform Sync; public bool Shown = true, SyncOn = true; public float D, Born; public Rigidbody Body; public ZNetView Nv; public uint Rev; public float StillSince; public bool Frozen; public Floating Fl; public Renderer[] Rends; public bool ShadowOff; public ParticleSystem[] Fx; public bool FxOff; }
+        // 07.12. (-crowd_tombfreeze 1): fremde Grabsteine, die liegen (Daten-Stand seit 3 s gleich), ohne Physik: Valheim laesst sie bei
+        // Nicht-Besitzern als bewegliche Koerper ohne Schwerkraft laufen und zieht sie jedes Bild auf die Server-Position - bei Hunderten
+        // uebereinander (PvP am Spawn) schieben sie sich gegenseitig, schlafen nie ein. Aendert sich der Stand (schwimmt, wird bewegt) oder
+        // werden wir Besitzer: sofort wieder normal.
+        public static bool Freeze;
+        public static int FrozenCount, Unfrozen;
         public static float SyncDist = 30f;     // weiter weg: Grabstein-Position nicht mehr jeden Physik-Schritt nachziehen
         public static int SyncOff;
         private static readonly List<T> s_list = new List<T>();
@@ -104,6 +110,7 @@ namespace RustyCrowd
             var a = CrowdBench.Arg("-crowd_tombtext", "").Split(new[] { ' ', ',' }, System.StringSplitOptions.RemoveEmptyEntries);
             if (a.Length >= 1) { TextDist = float.Parse(a[0], System.Globalization.CultureInfo.InvariantCulture); if (TextDist <= 0f) On = false; }
             if (a.Length >= 2) MaxTexts = int.Parse(a[1]);
+            Freeze = CrowdBench.Arg("-crowd_tombfreeze", "1") != "0";
             if (!On) return;
             try { h.Patch(HarmonyLib.AccessTools.Method(typeof(TombStone), "Start"), postfix: new HarmonyLib.HarmonyMethod(typeof(CrowdTombs), nameof(StartPost))); }
             catch (System.Exception e) { On = false; CrowdPlugin.Log.LogWarning("Grabstein-Schilder: " + e.Message); }
@@ -120,7 +127,7 @@ namespace RustyCrowd
                 // Canvas ohne Verweis auf das UI-Modul finden (ist ein Behaviour)
                 var cs = System.Array.FindAll(__instance.GetComponentsInChildren<Behaviour>(true), b => b != null && b.GetType().Name == "Canvas");
                 if (cs.Length == 0) return;
-                s_list.Add(new T { Ts = __instance, Canvases = cs, Sync = __instance.GetComponent<ZSyncTransform>(), Born = Time.unscaledTime });
+                s_list.Add(new T { Ts = __instance, Canvases = cs, Sync = __instance.GetComponent<ZSyncTransform>(), Born = Time.unscaledTime, StillSince = Time.unscaledTime, Body = __instance.GetComponent<Rigidbody>(), Nv = __instance.GetComponent<ZNetView>(), Fl = __instance.GetComponent<Floating>(), Rends = __instance.GetComponentsInChildren<Renderer>(false), Fx = __instance.GetComponentsInChildren<ParticleSystem>(true) });
                 s_next = 0f;        // gleich einsortieren
             }
             catch { }
@@ -141,20 +148,66 @@ namespace RustyCrowd
             s_list.Sort(s_byDist);
             int on = 0;
             float lim = TextDist * TextDist;
+            float nowU = Time.unscaledTime;
             foreach (var t in s_list)
             {
                 bool show = on < MaxTexts && t.D <= lim;
                 if (show) on++;
+                if (Freeze && t.Body != null && t.Nv != null) FreezeCheck(t, nowU);
+                // liegende fremde Grabsteine weiter als 25 m: kein Schatten (bei Tausenden halbiert das die Zeichen-Aufrufe)
+                // ... und ohne Partikel-Effekt weiter als 15 m (Unity rechnet sonst jeden einzelnen Effekt jedes Bild)
+                bool fxOff = Freeze && t.Frozen && t.D > 15f * 15f;
+                if (fxOff != t.FxOff && t.Fx != null && t.Fx.Length > 0)
+                {
+                    t.FxOff = fxOff;
+                    foreach (var ps in t.Fx) if (ps != null && ps.gameObject != t.Ts.gameObject) ps.gameObject.SetActive(!fxOff);
+                }
+                bool shOff = Freeze && t.Frozen && t.D > 25f * 25f;
+                if (shOff != t.ShadowOff && t.Rends != null)
+                {
+                    t.ShadowOff = shOff;
+                    foreach (var r in t.Rends) if (r != null && !(r is ParticleSystemRenderer)) r.shadowCastingMode = shOff ? UnityEngine.Rendering.ShadowCastingMode.Off : UnityEngine.Rendering.ShadowCastingMode.On;
+                }
                 // erst nach 10 s (ist dann gelandet), und nur weit weg
-                bool sync = t.D <= SyncDist * SyncDist || Time.unscaledTime - t.Born < 10f;
+                bool sync = !t.Frozen && (t.D <= SyncDist * SyncDist || Time.unscaledTime - t.Born < 10f);
                 if (t.Sync != null && sync != t.SyncOn) { t.SyncOn = sync; t.Sync.enabled = sync; }
                 if (show == t.Shown) continue;
                 t.Shown = show;
-                foreach (var c in t.Canvases) if (c != null) c.enabled = show;
+                // 07.12.: ganzes Schild-Objekt aus (nur "enabled = false" liess die Zeit fuer Schilder mit der Zahl der Grabsteine wachsen)
+                foreach (var c in t.Canvases) if (c != null) { c.enabled = show; if (Freeze && c.gameObject != t.Ts.gameObject) c.gameObject.SetActive(show); }
             }
             TextsOn = on;
-            int off = 0; foreach (var t in s_list) if (!t.SyncOn) off++;
-            SyncOff = off;
+            int off = 0, fz = 0; foreach (var t in s_list) { if (!t.SyncOn) off++; if (t.Frozen) fz++; }
+            SyncOff = off; FrozenCount = fz;
+        }
+
+        private static void FreezeCheck(T t, float now)
+        {
+            try
+            {
+                var z = t.Nv.IsValid() ? t.Nv.GetZDO() : null;
+                if (z == null) return;
+                if (z.IsOwner()) { if (t.Frozen) Unfreeze(t); t.StillSince = now; return; }
+                uint rev = z.DataRevision;
+                if (rev != t.Rev) { t.Rev = rev; t.StillSince = now; if (t.Frozen) Unfreeze(t); return; }
+                if (!t.Frozen && now - t.StillSince > 3f && now - t.Born > 5f)
+                {
+                    t.Frozen = true;
+                    t.Body.linearVelocity = Vector3.zero; t.Body.angularVelocity = Vector3.zero;
+                    t.Body.isKinematic = true;
+                    t.Ts.transform.SetPositionAndRotation(z.GetPosition(), z.GetRotation());
+                    if (t.Sync != null) { t.Sync.enabled = false; t.SyncOn = false; }
+                    if (t.Fl != null) t.Fl.enabled = false;
+                }
+            }
+            catch { }
+        }
+        private static void Unfreeze(T t)
+        {
+            t.Frozen = false; Unfrozen++;
+            if (t.Body != null) t.Body.isKinematic = false;
+            if (t.Sync != null) { t.Sync.enabled = true; t.SyncOn = true; }
+            if (t.Fl != null) t.Fl.enabled = true;
         }
     }
 }

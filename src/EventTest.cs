@@ -117,6 +117,16 @@ namespace RustyCrowd
             p.SetPVP(pvpBefore);
             p.SetGodMode(godBefore);
 
+            // 3b. PvP-Zwang (nur wenn der Server ihn eingeschaltet hat): der Schalter ist gesperrt, und Abschalten haelt nicht
+            if (EventCfg.PvpForce)
+            {
+                bool can = p.CanSwitchPVP();
+                p.SetPVP(false);
+                yield return new WaitForSeconds(2.5f);
+                L("PvP-Zwang: Schalter frei " + can + ", nach Abschalten-Versuch PvP an " + p.IsPVPEnabled() + " (erwartet: False, True)");
+            }
+            else L("PvP-Zwang: aus (Server)");
+
             // 4. Kinomodus
             if (EventCfg.Admin)
             {

@@ -227,17 +227,54 @@ namespace RustyCrowd
             m_byZdo[zdo.m_uid] = g;
             m_list.Add(g);                   // sofort zeichnen, nicht erst bei der naechsten Einordnung
             // aus unserer Verwaltung nehmen und Objekt so abbauen, wie Valheim es beim Verlassen des Gebiets tut
-            if (st.Vis != null) ByVis.Remove(st.Vis);
-            if (st.Cae != null) ByCae.Remove(st.Cae);
-            if (st.Zsa != null) ByZsa.Remove(st.Zsa);
+            if ((object)st.Vis != null) ByVis.Remove(st.Vis);
+            if ((object)st.Cae != null) ByCae.Remove(st.Cae);
+            if ((object)st.Zsa != null) ByZsa.Remove(st.Zsa);
             m_states.Remove(st.P);
             var sc = ZNetScene.instance;
             nv.ResetZDO();
             if (sc != null) s_sceneInst(sc).Remove(zdo);
+            // Valheim legt pro Spieler-Objekt eigene Material-Kopien an (Hautfarbe, Ruestungs-Texturen, Schild-/Umhang-Muster) und gibt sie
+            // nie selbst frei - Unity raeumt sie erst beim grossen Aufraeumen weg (Valheim: alle 60 min). Im Original egal, hier werden
+            // aber pro Sekunde mehrere Spieler-Objekte auf- und abgebaut -> der Speicher waechst stetig. Also die Kopien DIESES Objekts mitnehmen.
+            int own = MatFix ? CollectOwnMats(st.P.gameObject) : 0;
             UnityEngine.Object.Destroy(st.P.gameObject);
+            if (own > 0) { foreach (var m in s_relOwn) UnityEngine.Object.Destroy(m); MatsFreed += own; s_relOwn.Clear(); }
             st.P = null;
             Released++;
         }
+
+        public static bool MatFix = true;          // -crowd_matfix 0 = aus (zum Vergleichen)
+
+        public static int MatsFreed;
+        private static readonly List<Renderer> s_relRend = new List<Renderer>();
+        private static readonly List<Material> s_relMats = new List<Material>();
+        private static readonly HashSet<Material> s_relOwn = new HashSet<Material>();
+        // nur Kopien, die Unity beim Zugriff auf renderer.material(s) selbst angelegt hat: zur Laufzeit entstanden (negative Kennung)
+        // und so benannt ("... (Instance)"). Gemeinsame Materialien aus den Spieldaten und unsere eigenen ("..._imp") bleiben unberuehrt.
+        private static int CollectOwnMats(GameObject go)
+        {
+            s_relOwn.Clear();
+            try
+            {
+                go.GetComponentsInChildren(true, s_relRend);
+                for (int i = 0; i < s_relRend.Count; i++)
+                {
+                    var r = s_relRend[i];
+                    if (r == null) continue;
+                    r.GetSharedMaterials(s_relMats);
+                    for (int k = 0; k < s_relMats.Count; k++)
+                    {
+                        var m = s_relMats[k];
+                        if (m != null && m.GetInstanceID() < 0 && m.name.EndsWith(" (Instance)", StringComparison.Ordinal)) s_relOwn.Add(m);
+                    }
+                }
+            }
+            catch { s_relOwn.Clear(); }
+            s_relRend.Clear(); s_relMats.Clear();
+            return s_relOwn.Count;
+        }
+
 
         // ---------------------------------------------------------------- Anprobe: Aussehen aus der Ausruestung bauen
         private void MakeProbe()

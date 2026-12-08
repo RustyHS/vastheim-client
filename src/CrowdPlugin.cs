@@ -12,7 +12,7 @@ namespace RustyCrowd
     // billiger dargestellt (Crowd-LOD), damit hunderte Wikinger im Bild bleiben koennen.
     // F8 schaltet die Optimierung im Spiel an/aus (zum Vergleichen).
     // Mit -crowdbench startet zusaetzlich der automatische Messlauf.
-    [BepInPlugin("rusty.crowd", "Vastheim Client", "0.6.0")]
+    [BepInPlugin("rusty.crowd", "Vastheim Client", "0.6.1")]
     public class CrowdPlugin : BaseUnityPlugin
     {
         public static CrowdPlugin Instance;
@@ -112,6 +112,7 @@ namespace RustyCrowd
             CrowdBase.Init(h);
             CrowdRagdolls.Init(h);
             CrowdTombs.Init(h);
+            TrailMeshFix.Init(h);
             h.PatchAll(typeof(CrowdClosestPlayerPatch));
             h.PatchAll(typeof(CrowdAreaReadyPatch));
             if (Bench)

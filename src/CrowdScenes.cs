@@ -184,7 +184,10 @@ namespace RustyCrowd
                         if (fwd < -back || fwd > front || Mathf.Abs(side) > halfWidth) continue;
                         inRect++;
                         // Bauteile der Bots (woodwall, Erbauer = Bot) stehen sonst als Labyrinth im Bild; eigene Bauten bleiben
-                        bool botPiece = z.GetPrefab() == s_botWall && z.GetLong(ZDOVars.s_creator, 0L) != myId;
+                        // 07.12.: Erbauer 0 = vom Test selbst gesetzte Haeuser (CrowdBase.Build setzt keinen Erbauer) - die bleiben stehen.
+                        // Vorher wurden sie als Bot-Waende geloescht: in allen Basis-Tests fehlten im Umkreis 70 m die Waende (nur Boden + Dach).
+                        long cre = z.GetLong(ZDOVars.s_creator, 0L);
+                        bool botPiece = z.GetPrefab() == s_botWall && cre != 0L && cre != myId;
                         if (!botPiece && !Clearable(z.GetPrefab()))
                         {
                             if (Debug && other.Count < 400)

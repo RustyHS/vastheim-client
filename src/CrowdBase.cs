@@ -78,6 +78,7 @@ namespace RustyCrowd
                 AutoShadowMinPieces = int.Parse(CrowdBench.Arg("-crowd_pieceshadowmin", CrowdPlugin.LowEnd ? "5000" : "12000"));
                 ZnsThrottle = CrowdBench.Arg("-crowd_znsthrottle", "1") != "0";
                 ZnsRemoveEvery = int.Parse(CrowdBench.Arg("-crowd_znsremove", "4"));
+                CrowdLod.MatFix = CrowdBench.Arg("-crowd_matfix", "1") != "0";
                 f_near = AccessTools.FieldRefAccess<ZNetScene, List<ZDO>>("m_tempCurrentObjects");
                 f_distant = AccessTools.FieldRefAccess<ZNetScene, List<ZDO>>("m_tempCurrentDistantObjects");
                 d_create = AccessTools.MethodDelegate<Action<ZNetScene, List<ZDO>, List<ZDO>>>(AccessTools.Method(typeof(ZNetScene), "CreateObjects"));
@@ -261,6 +262,32 @@ namespace RustyCrowd
                         if (m != null && seen.Add(m) && !m.enableInstancing) { m.enableInstancing = true; InstancingOn++; }
             }
         }
+        // 07.12.: Sicht-Kontrolle - auf den Selbsttest-Bildern fehlen die Waende der Test-Haeuser (Boden + Dach sichtbar).
+        // Zustand der naechsten Waende ins Log: welche Variante (neu/abgenutzt/kaputt) aktiv, Renderer an/sichtbar, LOD, Lebenspunkte.
+        public static string WallDiag(Vector3 near, int n = 4)
+        {
+            var sb = new System.Text.StringBuilder();
+            var list = new List<WearNTear>();
+            foreach (var w in WearNTear.GetAllInstances()) if ((UnityEngine.Object)w != (UnityEngine.Object)null && w.gameObject.name.StartsWith("woodwall")) list.Add(w);
+            list.Sort((a, b) => (a.transform.position - near).sqrMagnitude.CompareTo((b.transform.position - near).sqrMagnitude));
+            sb.Append("Waende gesamt ").Append(list.Count);
+            for (int i = 0; i < list.Count && i < n; i++)
+            {
+                var w = list[i];
+                sb.Append(" | #").Append(i).Append(" ").Append((w.transform.position - near).magnitude.ToString("0.0", CultureInfo.InvariantCulture)).Append(" m, aktiv ").Append(w.gameObject.activeInHierarchy)
+                  .Append(", HP ").Append(w.GetHealthPercentage().ToString("0.00", CultureInfo.InvariantCulture))
+                  .Append(", neu ").Append(w.m_new != null ? w.m_new.activeSelf.ToString() : "-").Append(" abg ").Append(w.m_worn != null ? w.m_worn.activeSelf.ToString() : "-").Append(" kap ").Append(w.m_broken != null ? w.m_broken.activeSelf.ToString() : "-");
+                var lg = w.GetComponentInChildren<LODGroup>(true);
+                if (lg != null) sb.Append(", LOD an ").Append(lg.enabled).Append(" Stufen ").Append(lg.lodCount);
+                int rn = 0, ron = 0, vis = 0;
+                foreach (var r in w.GetComponentsInChildren<Renderer>(true)) { rn++; if (r.enabled && r.gameObject.activeInHierarchy) ron++; if (r.isVisible) vis++; }
+                sb.Append(", Renderer ").Append(rn).Append(" an ").Append(ron).Append(" sichtbar ").Append(vis);
+                var mr = w.GetComponentInChildren<MeshRenderer>(false);
+                if (mr != null) sb.Append(", Material ").Append(mr.sharedMaterial != null ? mr.sharedMaterial.name + "/" + (mr.sharedMaterial.shader != null ? mr.sharedMaterial.shader.name : "?") + " inst " + mr.sharedMaterial.enableInstancing : "null").Append(", Mitte ").Append(mr.bounds.center.ToString("F1"));
+            }
+            return sb.ToString();
+        }
+
         public static string RenderInfo()
         {
             int rend = 0, shadow = 0, lod = 0;

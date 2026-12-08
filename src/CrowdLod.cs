@@ -11,7 +11,12 @@ namespace RustyCrowd
         public string Name = "vanilla";
         public bool Shadows, Cloth, Vis, IK, Cull, Hide, Lights, AnimNormal, OneFixed, HideFar, Particles, Trails, NetFix;
         public bool Impostor, Dormant, LimitNames, Ghosts;
-        public int InstMax = 150;      // hoechstens so viele echte Spieler-Objekte (Treffer, Pfeile), Rest sind Geister
+        // In einer dichten Menge wechselten mit 150 + 30 Plaetzen Puffer + 2 s rund 6 Spieler PRO SEKUNDE zwischen echtem Objekt und Geist
+        // (30 Rangplaetze sind dort nur ~2 m). Jeder Wechsel baut ein komplettes Spieler-Objekt auf und ab: der Speicher zerstueckelt
+        // (+1 GB pro Stunde), die Stoff-Simulation wird stetig teurer (-5 FPS pro Stunde). 100 rein / 200 raus / 5 s: ~0,4 Wechsel pro Sekunde.
+        public int InstMax = 100;      // hoechstens so viele echte Spieler-Objekte neu anlegen (Treffer, Pfeile), Rest sind Geister
+        public int InstBand = 100;     // Puffer in Rangplaetzen, bevor ein echtes Objekt wieder zum Geist wird (-crowd_instband)
+        public float InstHold = 5f;    // ... und so viele Sekunden muss es draussen sein (-crowd_insthold)
         public float InstDist = 80f;
         public float ImpDist = 30f;
         public int ImpFull = 24;       // so viele naechste Spieler nie als Impostor
@@ -332,6 +337,7 @@ namespace RustyCrowd
         {
             Prof.FrameEnd(Time.frameCount);
             if (S.Any) GuardPhysics();
+            try { TrailMeshFix.Tick(); } catch { }
             Sw.Start();
             try { Tick(); }
             catch (Exception e) { CrowdPlugin.Log.LogWarning("CrowdLod: " + e); }
@@ -343,12 +349,21 @@ namespace RustyCrowd
             CrowdNetClient.Tick();
             if (!CrowdPlugin.Bench && ZInput.instance != null && ZInput.GetKeyDown(CrowdPlugin.CfgToggleKey.Value, false))
             {
+                // 07.12. (Discord, PolyphonyRequiem): auf einem Vastheim-Server nur fuer Admins - wer es versehentlich drueckt, bekommt sonst
+                // alle 1000 Spieler als volle Figuren und das Spiel bricht ein
+                if (CrowdNetClient.Active && !EventCfg.Admin && S.Any)
+                {
+                    m_toast = "Crowd LOD stays on on this server";
+                    m_toastUntil = Time.unscaledTime + 2.5f;
+                    goto afterToggle;
+                }
                 bool on = !S.Any;
                 Apply(on ? LodSettings.Product() : LodSettings.Off());
                 CrowdPlugin.CfgEnabled.Value = on;
                 m_toast = "Crowd LOD " + (on ? "ON" : "OFF");
                 m_toastUntil = Time.unscaledTime + 2.5f;
             }
+            afterToggle:
 
             float now = Time.time;
             AnimUpdatesFrame = 0;
@@ -528,9 +543,11 @@ namespace RustyCrowd
             foreach (var p in m_remove)
             {
                 var st = m_states[p];
-                if (st.Vis != null) ByVis.Remove(st.Vis);
-                if (st.Cae != null) ByCae.Remove(st.Cae);
-                if (st.Zsa != null) ByZsa.Remove(st.Zsa);
+                // (object)-Vergleich: ist das Spieler-Objekt schon zerstoert (Tod, Logout, Valheim raeumt das Gebiet ab), gelten seine
+                // Bauteile fuer Unity als "null" - mit dem normalen Vergleich blieben die Eintraege dann fuer immer stehen.
+                if ((object)st.Vis != null) ByVis.Remove(st.Vis);
+                if ((object)st.Cae != null) ByCae.Remove(st.Cae);
+                if ((object)st.Zsa != null) ByZsa.Remove(st.Zsa);
                 m_states.Remove(p);
             }
 
@@ -565,7 +582,7 @@ namespace RustyCrowd
                     ? (i < S.ImpFull + 6 || st.Dist < S.ImpDist + 5f) && i < S.RealMax + 8
                     : (i < S.ImpFull || st.Dist < S.ImpDist) && i < S.RealMax - 4;
                 bool isInst = !st.Ghost && st.P != null;
-                bool wantInst = wantReal || (isInst ? (i < S.InstMax + 30 && st.Dist < S.InstDist + 10f) : (i < S.InstMax && st.Dist < S.InstDist));
+                bool wantInst = wantReal || (isInst ? (i < S.InstMax + S.InstBand && st.Dist < S.InstDist + 10f) : (i < S.InstMax && st.Dist < S.InstDist));
                 ZDOID sid = st.Ghost ? st.Id : (st.Zdo != null ? st.Zdo.m_uid : ZDOID.None);
                 if (ghostsOn && !sid.IsNone())
                 {
@@ -581,7 +598,7 @@ namespace RustyCrowd
                 if (ghostsOn && !wantInst && st.Crowd != null && st.Zdo != null && !st.Zdo.IsOwner())
                 {
                     if (st.NotInstSince < 0f) st.NotInstSince = now;
-                    else if (now - st.NotInstSince > 2f && !st.ReleaseQueued) { st.ReleaseQueued = true; m_release.Enqueue(st); }
+                    else if (now - st.NotInstSince > S.InstHold && !st.ReleaseQueued) { st.ReleaseQueued = true; m_release.Enqueue(st); }
                 }
                 else { st.NotInstSince = -1f; st.ReleaseQueued = false; }
                 if (st.Body != null && st.Body.isVisible) Visible++;
