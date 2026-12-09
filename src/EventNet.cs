@@ -16,11 +16,12 @@ namespace RustyCrowd
         public static Vector3 SafeCenter;
         public static string Motd = "";
         public static bool Admin;
+        public static string Collide = "";   // 09.12. vom Server: crowd (Standard) | off | on; leer = aelterer Server -> crowd
         public static bool PvpForce;         // Server: PvP ist fuer alle an und laesst sich nicht abschalten (Schutzzonen gelten weiter)
         public static int TestTools = -1;    // 1 = Server erlaubt Test-Werkzeuge, 0 = nicht, -1 = Server sagt nichts dazu (aelterer Server)
         public static int Version;           // zaehlt jede neue Einstellung vom Server
 
-        public static void Begin() { Voice = false; SpawnProtect = 0f; SafeRadius = 0f; Motd = ""; Admin = false; PvpForce = false; }
+        public static void Begin() { Voice = false; SpawnProtect = 0f; SafeRadius = 0f; Motd = ""; Admin = false; PvpForce = false; Collide = ""; }
         public static void Reset() { Begin(); VoiceRange = 40f; }
 
         public static void Set(string k, string v)
@@ -38,6 +39,7 @@ namespace RustyCrowd
                     case "safez": SafeCenter.z = float.Parse(v, ci); break;
                     case "motd": Motd = v ?? ""; break;
                     case "pvpforce": PvpForce = v == "1"; break;
+                    case "collide": Collide = (v ?? "").Trim().ToLowerInvariant(); break;
                     case "testtools": TestTools = v == "1" ? 1 : 0; break;
                     case "admin": Admin = v == "1" && CrowdBench.Arg("-crowd_noadmin", "0") == "0"; break;   // Test: so tun, als waere man kein Admin
                 }
@@ -58,7 +60,7 @@ namespace RustyCrowd
                 return;
             }
             CrowdPlugin.Log.LogInfo("Event-Einstellungen: Sprach-Chat " + (Voice ? "an (" + VoiceRange.ToString("0") + " m)" : "aus")
-                + ", Spawn-Schutz " + SpawnProtect.ToString("0") + " s, Schutzzone " + SafeRadius.ToString("0") + " m" + (Admin ? ", Admin" : "") + (Motd.Length > 0 ? ", Willkommens-Text da" : ""));
+                + ", Spawn-Schutz " + SpawnProtect.ToString("0") + " s, Schutzzone " + SafeRadius.ToString("0") + " m, Kollision " + (Collide.Length > 0 ? Collide : "crowd (Server sagt nichts)") + (Admin ? ", Admin" : "") + (Motd.Length > 0 ? ", Willkommens-Text da" : ""));
         }
     }
 
@@ -89,6 +91,7 @@ namespace RustyCrowd
                 rpc.Register<ZPackage>("RustyPins", (r, pkg) => EventPins.OnPins(pkg));
                 rpc.Invoke("RustyVoiceHello", VoiceChat.Proto);
                 rpc.Invoke("RustyEventHello", Proto);
+                try { rpc.Invoke("RustyJoinInfo", VastJoin.Info()); } catch { }
             }
             catch (Exception e) { CrowdPlugin.Log.LogWarning("Event-Verbindung: " + e.Message); }
         }

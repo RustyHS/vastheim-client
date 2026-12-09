@@ -12,7 +12,7 @@ namespace RustyCrowd
     // billiger dargestellt (Crowd-LOD), damit hunderte Wikinger im Bild bleiben koennen.
     // F8 schaltet die Optimierung im Spiel an/aus (zum Vergleichen).
     // Mit -crowdbench startet zusaetzlich der automatische Messlauf.
-    [BepInPlugin("rusty.crowd", "Vastheim Client", "0.6.1")]
+    [BepInPlugin("rusty.crowd", "Vastheim Client", "0.6.2")]
     public class CrowdPlugin : BaseUnityPlugin
     {
         public static CrowdPlugin Instance;
@@ -95,6 +95,7 @@ namespace RustyCrowd
             Bench = args.Any(a => a.Equals("-crowdbench", StringComparison.OrdinalIgnoreCase));
 
             var h = new Harmony("rusty.crowd");
+            try { VastJoin.Init(Config, h); } catch (System.Exception e) { Log.LogWarning("Join-Button: " + e.Message); }
             h.PatchAll(typeof(LodPatches));
             NetLag.Init(h, CrowdBench.Arg("-crowd_netlag", ""));
             h.PatchAll(typeof(FixedGuardPatches));

@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.6.2
+- **Join Vastheim** in the main menu: the Vastheim logo and one big button that takes you straight to the Vastheim server.
+  Under the button you see if the realm is open and how many Vikings are online, or when it opens next.
+- After the button you get a Vastheim character screen (a fresh Viking is best, races and classes are coming later) and a
+  loading screen with tips and its own music, then the Valkyrie flies you in.
+- The button reads the realm status from vastheim.com every 20 seconds while you are in the main menu.
+  `StatusUrl` empty in the config turns that off. `MenuLogo = 0` brings back the Valheim logo, `JoinButton = false` hides the button.
+- Fixed: with the mod, players never collided with each other, on every server. Now collision is normal again.
+  On a Vastheim server it is only off where it gets really crowded: around the start stones, right after you spawn and when
+  several players stand right on top of you. Admins can switch it while the server runs.
+- Fixed: `!bug` and `!status` did nothing when you were the only player on the server (Valheim only sends chat to other players).
+  They now go straight to the server.
+
 ## 0.6.1
 - Fixed: in a crowd your memory grew by up to 2 GB per hour. Players far away are drawn with pre-baked animations, and
   hair, beards and capes are a separate copy for every player, so every new player near you baked all animations again

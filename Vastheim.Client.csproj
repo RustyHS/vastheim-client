@@ -49,6 +49,20 @@
     <Reference Include="$(ManagedDir)\UnityEngine.ScreenCaptureModule.dll"><Private>false</Private></Reference>
     <Reference Include="$(ManagedDir)\UnityEngine.TextRenderingModule.dll"><Private>false</Private></Reference>
     <Reference Include="$(ManagedDir)\UnityEngine.UI.dll"><Private>false</Private></Reference>
+    <Reference Include="$(ManagedDir)\UnityEngine.ParticleSystemModule.dll"><Private>false</Private></Reference>
+    <Reference Include="$(ManagedDir)\UnityEngine.UIModule.dll"><Private>false</Private></Reference>
+    <Reference Include="$(ManagedDir)\UnityEngine.InputModule.dll"><Private>false</Private></Reference>
+    <Reference Include="$(ManagedDir)\UnityEngine.TextCoreFontEngineModule.dll"><Private>false</Private></Reference>
+    <Reference Include="$(ManagedDir)\UnityEngine.TextCoreTextEngineModule.dll"><Private>false</Private></Reference>
+    <Reference Include="$(ManagedDir)\UnityEngine.UnityWebRequestModule.dll"><Private>false</Private></Reference>
+    <Reference Include="$(ManagedDir)\Unity.TextMeshPro.dll"><Private>false</Private></Reference>
+    <Reference Include="assembly_guiutils"><HintPath>$(ManagedDir)\assembly_guiutils.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="gui_framework"><HintPath>$(ManagedDir)\gui_framework.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Menu logo and loading screen pictures (since 0.6.2), read in game as "Vastheim.<file name>" -->
+    <EmbeddedResource Include="res\*.png;res\*.jpg" LogicalName="Vastheim.%(Filename)%(Extension)" />
   </ItemGroup>
 
 </Project>

@@ -243,7 +243,7 @@ namespace RustyCrowd
             public ZNetView Nview;
             public Vector3 DrawPos, LastZPos;
             public bool ProbeLiveWas; public float ProbeNom;
-            public Collider Col; public int ColFor, ColFrame;
+            public Collider Col; public int ColFor, ColFrame; public bool ColIgn;
             public float CreatedAt;
             public Vector3 TrailPos; public bool TrailPosSet;
             public Quaternion DrawRot;
@@ -488,27 +488,61 @@ namespace RustyCrowd
         public static bool NoCollide = CrowdBench.Arg("-crowd_collide", "0") == "0";
         public static long CollideIgnored;
         private Collider m_ownCol; private int m_ownColId;
+        // 09.12. (Discord, LutheranRadical): vorher war die Kollision mit dem Mod ueberall aus, auch auf fremden Servern und im PvP.
+        // Jetzt: normal wie in Vanilla. Nur auf einem Vastheim-Server und nur wo es eng wird - in der Schutzzone am Spawn, in den
+        // ersten Sekunden nach dem Spawnen und im Gedraenge (CrowdNear andere Spieler in 3,5 m) - schieben sich Spieler nicht weg.
+        public static int CrowdNear = int.Parse(CrowdBench.Arg("-crowd_collide_near", "4"));
+        private float m_crowdUntil;
         private void IgnorePlayerCollisions()
         {
             var local = Player.m_localPlayer;
-            if (!NoCollide || local == null) return;
+            if (local == null) return;
             if (m_ownCol == null) { m_ownCol = local.GetComponent<CapsuleCollider>(); m_ownColId = m_ownCol != null ? m_ownCol.GetInstanceID() : 0; }
             if (m_ownCol == null) return;
             Vector3 mp = local.transform.position;
+            bool vast = NoCollide && CrowdNetClient.Active;
+            string mode = vast ? EventCfg.Collide : "";
+            if (mode == "on") vast = false;                 // Server: immer zusammenstossen
+            bool always = vast && mode == "off";            // Server: nie (wie bis 0.6.1)
+            bool zone = false;
+            if (vast)
+            {
+                try { zone = SpawnGuard.IsProtected || SpawnGuard.InZone || SpawnGuard.InSafeZone(mp, 10f); } catch { }
+                int close = 0;
+                for (int i = 0; i < m_list.Count; i++)
+                {
+                    var st = m_list[i];
+                    if (st.Ghost || st.P == null) continue;
+                    if ((st.P.transform.position - mp).sqrMagnitude < 3.5f * 3.5f) close++;
+                }
+                if (close >= CrowdNear) m_crowdUntil = Time.time + 3f;
+            }
+            bool crowd = vast && Time.time < m_crowdUntil;
             for (int i = 0; i < m_list.Count; i++)
             {
                 var st = m_list[i];
                 if (st.Ghost || st.P == null) continue;
                 if ((st.P.transform.position - mp).sqrMagnitude > 25f * 25f) continue;
                 if (st.Col == null) st.Col = st.P.GetComponent<CapsuleCollider>();
-                if (st.Col == null || !st.Col.enabled || !st.Col.gameObject.activeInHierarchy) { st.ColFor = 0; continue; }
-                // Unity vergisst die Ausnahme, sobald einer der beiden Collider aus- und wieder eingeschaltet wird -> regelmaessig neu setzen
-                if (st.ColFor == m_ownColId && now_frame - st.ColFrame < 120) continue;
-                Physics.IgnoreCollision(m_ownCol, st.Col, true);
-                st.ColFor = m_ownColId; st.ColFrame = now_frame;
-                CollideIgnored++;
+                if (st.Col == null || !st.Col.enabled || !st.Col.gameObject.activeInHierarchy) { st.ColFor = 0; st.ColIgn = false; continue; }
+                bool want = always || (vast && (zone || crowd));
+                if (want)
+                {
+                    // Unity vergisst die Ausnahme, sobald einer der beiden Collider aus- und wieder eingeschaltet wird -> regelmaessig neu setzen
+                    if (st.ColIgn && st.ColFor == m_ownColId && now_frame - st.ColFrame < 120) continue;
+                    Physics.IgnoreCollision(m_ownCol, st.Col, true);
+                    st.ColIgn = true; st.ColFor = m_ownColId; st.ColFrame = now_frame;
+                    CollideIgnored++;
+                }
+                else if (st.ColIgn)
+                {
+                    Physics.IgnoreCollision(m_ownCol, st.Col, false);
+                    st.ColIgn = false; st.ColFor = 0;
+                    CollideRestored++;
+                }
             }
         }
+        public static long CollideRestored;
         private static int now_frame => Time.frameCount;
 
         private void UpdateTiers(float now)

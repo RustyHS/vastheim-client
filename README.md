@@ -7,7 +7,7 @@ Vikings on screen don't turn your game into a slideshow. The code is here so you
 does before you install it.
 
 - Website and sign-up: https://vastheim.com
-- BepInEx plugin id: `rusty.crowd`, version 0.6.0
+- BepInEx plugin id: `rusty.crowd`, version 0.6.2
 - Language of the code comments: German (that's how it was written). Config descriptions and in-game text are English.
 
 ## What it does on your PC
@@ -34,6 +34,10 @@ These are done in a cheaper way with the same result.
 
 Without a message from the server, all of these stay off and the game behaves like vanilla.
 
+**Join Vastheim button** (`VastJoin.cs`, `VastMenuStyle.cs`, pictures in `res`)
+Vastheim logo and a **Join Vastheim** button in the main menu, a line with the realm status under it, then a Vastheim
+character screen and a loading screen with tips. `Vastheim / MenuLogo = 0` brings back the original Valheim logo.
+
 ## What about my microphone, my files, the network?
 
 - **Microphone:** only used by the voice chat, through Steam's own voice recording
@@ -42,14 +46,18 @@ Without a message from the server, all of these stay off and the game behaves li
   `Voice / Enabled = false`, nothing is recorded. See `VoiceChat.cs`.
   Which microphone and how loud is set in Steam (Steam > Settings > Voice), not in the mod.
 - **Network:** the mod talks to the Valheim server you are connected to, over the connection the game
-  already has (Valheim's own RPC system). It opens no other connections. There is no HTTP, no telemetry, no update check.
-- **Files:** in normal play the mod only writes its BepInEx config (`BepInEx/config/rusty.crowd.cfg`) and log lines.
+  already has (Valheim's own RPC system). One exception since 0.6.2: while you are in the main menu, the Join Vastheim
+  button reads https://vastheim.com/live/status.json every 20 seconds (a plain download, nothing about you is sent)
+  to show if the realm is open and how many players are online. `Vastheim / StatusUrl` empty switches that off.
+  No telemetry, no update check.
+- **Files:** in normal play the mod only writes its BepInEx config (`BepInEx/config/rusty.crowd.cfg`), the list of characters
+  you made with the Join Vastheim button (`BepInEx/config/vastheim_characters.txt`) and log lines.
   Everything that writes screenshots, recordings or result files is test tooling and only runs when the game is started
-  with special command line flags (`-crowdbench`, `-crowd_play`, `-crowd_director`, `-crowd_out`). You get none of that by just installing the mod.
+  with special command line flags (`-crowdbench`, `-crowd_play`, `-crowd_director`, `-crowd_out`, `-vastui_dev`). You get none of that by just installing the mod.
 - **Other programs:** it starts none.
 
 If you want to check this yourself, searching the `src` folder for `File.`, `SteamUser`, `ScreenCapture`,
-`Process` and `Socket` gets you to every relevant place quickly.
+`Process`, `Socket` and `UnityWebRequest` gets you to every relevant place quickly.
 
 ## Test tooling in here
 
@@ -67,6 +75,7 @@ with one of these flags, see `EventCfg.Applied` in `EventNet.cs`).
 | `EventTest.cs`, `CrowdSleepTest.cs` | Automatic checks of the event features |
 | `NetLag.cs`, `FpsCap.cs` | Simulate a bad connection or a weak PC |
 | `PieceBatch.cs` | Experiment: draw far away buildings as merged models. Not active in normal play |
+| `VastDevDump.cs` | Screenshots and menu dumps for designing the Join Vastheim screens (`-vastui_dev`) |
 
 ## Settings
 
