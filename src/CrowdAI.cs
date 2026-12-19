@@ -129,10 +129,35 @@ namespace RustyCrowd
         private static readonly List<ZDO> s_tmp = new List<ZDO>();
         public static int Skipped;
 
+        // 12.12. (Test 1: "Ladebildschirm in der Troll-Hoehle geht nicht weg"): Valheim wartet ohne Zeitgrenze, bis JEDES Objekt
+        // um den Zielpunkt als Spielobjekt existiert. Ein einziges Objekt, das nie erscheint, haelt einen fuer immer im Ladebildschirm.
+        // Notbremse: nach 20 s Warten zaehlt nur noch, dass das Gebiet selbst geladen ist; was fehlte, steht einmal im Log.
+        public const float ForceAfter = 20f;
+        private static bool s_inDiag;
         private static bool Prefix(ZNetScene __instance, Vector3 point, ref bool __result)
         {
-            if (CrowdLod.I == null || !CrowdLod.I.S.Any || ZoneSystem.instance == null || ZDOMan.instance == null) return true;
+            if (ZoneSystem.instance == null || ZDOMan.instance == null) return true;
             var zone = ZoneSystem.GetZone(point);
+            if (LoadWatch.WaitSeconds > ForceAfter)
+            {
+                __result = ZoneSystem.instance.IsZoneLoaded(zone);
+                if (__result)
+                {
+                    bool really = false; try { really = Vanilla(__instance, zone); } catch { }
+                    if (!really && !s_inDiag)
+                    {
+                        LoadWatch.Forced++;
+                        if (LoadWatch.Forced <= 5)
+                        {
+                            s_inDiag = true;
+                            try { CrowdPlugin.Log.LogWarning("Lade-Waechter: nach " + LoadWatch.WaitSeconds.ToString("0") + " s nicht mehr auf fehlende Objekte gewartet - " + CrowdDirector.AreaDiag(point)); }
+                            finally { s_inDiag = false; }
+                        }
+                    }
+                }
+                return false;
+            }
+            if (CrowdLod.I == null || !CrowdLod.I.S.Any) return true;
             if (!ZoneSystem.instance.IsZoneLoaded(zone)) { __result = false; return false; }
             s_tmp.Clear();
             ZDOMan.instance.FindSectorObjects(zone, new SimulationDistance(1, 0), s_tmp);
@@ -143,6 +168,45 @@ namespace RustyCrowd
             }
             __result = true;
             return false;
+        }
+
+        private static bool Vanilla(ZNetScene scene, Vector2s zone)
+        {
+            s_tmp.Clear();
+            ZDOMan.instance.FindSectorObjects(zone, new SimulationDistance(1, 0), s_tmp);
+            foreach (var z in s_tmp)
+            {
+                if (z.GetPrefab() == s_player && !z.IsOwner()) continue;
+                if (scene.IsPrefabZDOValid(z) && scene.FindInstance(z) == null) return false;
+            }
+            return true;
+        }
+    }
+
+    // 12.12.: Hoehlen-Eingang (kurzer Teleport) haengt trotzdem (Gebiet wird nie fertig): nach 45 s zurueck zum Eingang statt
+    // fuer immer Ladebildschirm - wie Vanilla, wenn am Ziel kein Boden ist ("$msg_portal_blocked").
+    [HarmonyPatch(typeof(Player), "UpdateTeleport")]
+    internal static class TeleportGiveUpPatch
+    {
+        private static readonly AccessTools.FieldRef<Player, bool> f_tele = AccessTools.FieldRefAccess<Player, bool>("m_teleporting");
+        private static readonly AccessTools.FieldRef<Player, bool> f_distant = AccessTools.FieldRefAccess<Player, bool>("m_distantTeleport");
+        private static readonly AccessTools.FieldRef<Player, float> f_timer = AccessTools.FieldRefAccess<Player, float>("m_teleportTimer");
+        private static readonly AccessTools.FieldRef<Player, Vector3> f_fromPos = AccessTools.FieldRefAccess<Player, Vector3>("m_teleportFromPos");
+        private static readonly AccessTools.FieldRef<Player, Quaternion> f_fromRot = AccessTools.FieldRefAccess<Player, Quaternion>("m_teleportFromRot");
+        private static readonly AccessTools.FieldRef<Player, Vector3> f_target = AccessTools.FieldRefAccess<Player, Vector3>("m_teleportTargetPos");
+        private static void Postfix(Player __instance)
+        {
+            try
+            {
+                if (__instance != Player.m_localPlayer || !f_tele(__instance) || f_distant(__instance) || f_timer(__instance) < 45f) return;
+                LoadWatch.Aborted++;
+                CrowdPlugin.Log.LogWarning("Lade-Waechter: Hoehle/Tuer nach " + f_timer(__instance).ToString("0") + " s nicht fertig, zurueck zum Eingang - " + CrowdDirector.AreaDiag(f_target(__instance)));
+                ((Component)__instance).transform.position = f_fromPos(__instance);
+                ((Component)__instance).transform.rotation = f_fromRot(__instance);
+                f_timer(__instance) = 0f; f_tele(__instance) = false;
+                __instance.Message(MessageHud.MessageType.Center, "$msg_portal_blocked");
+            }
+            catch (Exception e) { CrowdPlugin.Log.LogWarning("Lade-Waechter: " + e.Message); }
         }
     }
 }

@@ -459,6 +459,7 @@ namespace RustyCrowd
     {
         private static bool Prefix(ZDO zdo, ref GameObject __result)
         {
+            if (BlockTest.On && BlockTest.Hit(zdo)) { __result = null; return false; }
             var lod = CrowdLod.I;
             if (lod != null && lod.BlockCreate(zdo)) { __result = null; return false; }
             return true;
@@ -468,7 +469,27 @@ namespace RustyCrowd
         {
             if (__result == null) return;
             try { CrowdMounts.OnCreated(zdo, __result); } catch { }
+            try { FigureVisPatch.OnCreated(zdo, __result); } catch { }
             try { CrowdLod.I?.OnCreated(zdo, __result); } catch (Exception e) { CrowdPlugin.Log.LogWarning("Crowd: OnCreated: " + e.Message); }
+        }
+    }
+
+    // 12.12. nur Test (Director "blockcreate"): bestimmte Objekte nie erzeugen, um den Ladebildschirm-Haenger nachzustellen
+    internal static class BlockTest
+    {
+        public static bool On; public static float X, Z, R; public static string Part = ""; public static int Blocked;
+        public static bool Hit(ZDO zdo)
+        {
+            if (zdo == null) return false;
+            var p = zdo.GetPosition(); float dx = p.x - X, dz = p.z - Z;
+            if (dx * dx + dz * dz > R * R) return false;
+            if (Part.Length > 0)
+            {
+                var go = ZNetScene.instance != null ? ZNetScene.instance.GetPrefab(zdo.GetPrefab()) : null;
+                if (go == null || go.name.IndexOf(Part, StringComparison.OrdinalIgnoreCase) < 0) return false;
+            }
+            if (zdo.GetPrefab() == "Player".GetStableHashCode()) return false;
+            Blocked++; return true;
         }
     }
 }

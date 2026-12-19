@@ -405,7 +405,11 @@ namespace RustyCrowd
         private bool m_started;
         private float m_nextFind;
         private bool m_fx;
-        private float m_jitterMs = 120f, m_lastUnder, m_gain = 1f;
+        // 11.12. (Spielertest 1: "abgehackt", "zu leise"): Pakete kommen alle ~80 ms (bei 15-30 FPS gebuendelt alle 1-2 Frames)
+        // plus Netz-Schwankung. 120 ms Vorpuffer war zu knapp -> jede kleine Verspaetung = Stopp + neu vorpuffern = Loch.
+        // Jetzt 200 ms Start, waechst bei Aussetzern bis 500 ms, bei kurzen Luecken mitten im Satz kein Stopp mehr.
+        public const float JitterStartMs = 200f, JitterMinMs = 160f, JitterMaxMs = 500f;
+        private float m_jitterMs = JitterStartMs, m_lastUnder, m_gain = 1f, m_agc = 1f, m_starvedAt = -1f;
         private static readonly float[] s_zero = new float[Chunk];
         private static float[] s_tmpA = new float[1], s_tmpB = new float[1];
         private static float[] s_zeroLen;
@@ -445,11 +449,12 @@ namespace RustyCrowd
             {
                 // Lautsprecher-Klang: schmaler Frequenzbereich, etwas Kratzen, Echo, grosser Hall
                 m_fx = true;
-                var hp = m_go.AddComponent<AudioHighPassFilter>(); hp.cutoffFrequency = 320f; hp.highpassResonanceQ = 1.1f;
-                var lp = m_go.AddComponent<AudioLowPassFilter>(); lp.cutoffFrequency = 3600f; lp.lowpassResonanceQ = 1.4f;
-                var di = m_go.AddComponent<AudioDistortionFilter>(); di.distortionLevel = 0.18f;
-                var ec = m_go.AddComponent<AudioEchoFilter>(); ec.delay = 260f; ec.decayRatio = 0.38f; ec.wetMix = 0.42f; ec.dryMix = 1f;
-                var rv = m_go.AddComponent<AudioReverbFilter>(); rv.reverbPreset = AudioReverbPreset.Arena;
+                // 11.12.: Test 1 "klingt wie ein Zug im Bahnhof", Woerter verschwammen im Hall -> kein Kratzen mehr, kurzes leises Echo,
+                // kleinerer Raum. Bleibt erkennbar eine Durchsage, ist aber verstaendlich.
+                var hp = m_go.AddComponent<AudioHighPassFilter>(); hp.cutoffFrequency = 250f; hp.highpassResonanceQ = 1f;
+                var lp = m_go.AddComponent<AudioLowPassFilter>(); lp.cutoffFrequency = 5000f; lp.lowpassResonanceQ = 1f;
+                var ec = m_go.AddComponent<AudioEchoFilter>(); ec.delay = 180f; ec.decayRatio = 0.2f; ec.wetMix = 0.16f; ec.dryMix = 1f;
+                var rv = m_go.AddComponent<AudioReverbFilter>(); rv.reverbPreset = AudioReverbPreset.Hallway;
             }
             if (!broadcast && m_fx)
             {
@@ -474,24 +479,36 @@ namespace RustyCrowd
             // Begrenzer gegen Schreihaelse/uebersteuerte Mikros: zu laute Stuecke sofort leiser, danach langsam zurueck
             float peak = 0f;
             for (int i = 0; i < n; i++) { float a = pcm[i] < 0f ? -pcm[i] : pcm[i]; if (a > peak) peak = a; }
-            float want = peak > 0.8f ? 0.8f / peak : 1f;
+            // 11.12. "zu leise": Steam-Sprache kommt oft sehr leise an (keine Pegelanpassung). Leise Mikros langsam anheben (bis 3,5x,
+            // Ziel Spitze ~0,55), aber nur bei echter Sprache (Rauschen unter 0,03 wird nicht hochgezogen).
+            if (peak > 0.03f)
+            {
+                float agcWant = Mathf.Clamp(0.55f / peak, 1f, 3.5f);
+                m_agc = agcWant < m_agc ? Mathf.Lerp(m_agc, agcWant, 0.5f) : Mathf.Min(agcWant, m_agc + 0.08f);
+            }
+            float peakA = peak * m_agc;
+            float want = peakA > 0.8f ? 0.8f / peakA : 1f;
             m_gain = want < m_gain ? want : Mathf.Min(want, m_gain + 0.04f);
-            float vol = Mathf.Clamp(CrowdPlugin.CfgVoiceVolume.Value, 0f, 3f) * (broadcast ? 1.15f : 1f) * m_gain;
+            float vol = Mathf.Clamp(CrowdPlugin.CfgVoiceVolume.Value, 0f, 3f) * (broadcast ? 1.15f : 1f) * m_gain * m_agc;
             Push(pcm, n, vol);
         }
 
         private void Push(float[] pcm, int n, float vol)
         {
             Ensure();
-            if (Time.unscaledTime - m_lastUnder > 20f && m_jitterMs > 120f) { m_jitterMs = Mathf.Max(120f, m_jitterMs * 0.9f); m_lastUnder = Time.unscaledTime; }
-            int jitter = (int)(VoiceChat.Rate * m_jitterMs / 1000f);   // vorpuffern (120 ms, nach Aussetzern mehr)
-            int maxLag = VoiceChat.Rate / 2;             // mehr als 0,5 s hinterher -> aufholen
+            if (Time.unscaledTime - m_lastUnder > 30f && m_jitterMs > JitterMinMs) { m_jitterMs = Mathf.Max(JitterMinMs, m_jitterMs * 0.92f); m_lastUnder = Time.unscaledTime; }
+            int jitter = (int)(VoiceChat.Rate * m_jitterMs / 1000f);   // vorpuffern (200 ms, nach Aussetzern mehr)
+            int maxLag = VoiceChat.Rate * 6 / 5;         // erst mehr als 1,2 s hinterher -> aufholen (vorher 0,5 s: schnitt Woerter ab)
             if (m_started && m_written - m_read > maxLag)
             {
                 long target = m_written - jitter;
                 m_src.timeSamples = (int)(target % Len); m_lastPos = m_src.timeSamples; m_read = target;
             }
             if (!m_started && m_written < m_read) m_written = m_read;
+            // laeuft noch (kurzes Loch mitten im Satz, es wurde Stille gespielt): nicht neu starten, sondern ein Stueck vor der
+            // Wiedergabe weiterschreiben -> kurze Pause statt Stopp + kompletter Neu-Vorpuffer
+            // (nur wenn wirklich leergelaufen - sonst wuerde normale Schwankung kuenstliche Pausen einbauen)
+            if (m_started && m_starvedAt >= 0f) { if (m_written < m_read + jitter / 2) m_written = m_read + jitter / 2; m_starvedAt = -1f; }
             int w = (int)(m_written % Len);
             int first = Math.Min(n, Len - w);
             // SetData braucht ein Feld in genau der passenden Laenge. Statt fuer jedes Paket ein neues anzulegen (Steam liefert wechselnde
@@ -532,10 +549,20 @@ namespace RustyCrowd
                 while (m_read - m_zeroed >= Chunk) { m_clip.SetData(s_zero, (int)(m_zeroed % Len)); m_zeroed += Chunk; }
                 if (m_read >= m_written)
                 {
-                    // nichts mehr da: anhalten, beim naechsten Paket neu vorpuffern
-                    m_src.Stop(); m_started = false;
-                    if (now - LastPacket < 0.3f) { VoiceChat.Underruns++; m_jitterMs = Mathf.Min(350f, m_jitterMs * 1.3f); m_lastUnder = now; }
-                    m_read = m_written;
+                    if (now - LastPacket < 0.4f)
+                    {
+                        // Loch mitten im Satz: weiterlaufen (spielt Stille, der Ring ist hinter dem Geschriebenen geloescht),
+                        // Puffer fuer die Zukunft vergroessern. Das naechste Paket wird kurz vor die Wiedergabe gelegt (Push).
+                        if (m_starvedAt < 0f) { m_starvedAt = now; VoiceChat.Underruns++; m_jitterMs = Mathf.Min(JitterMaxMs, m_jitterMs * 1.35f); m_lastUnder = now; }
+                        // nicht ueber den geloeschten Bereich hinaus in alte Daten laufen
+                        if (m_read - m_written > Len - 2 * Chunk) { m_src.Stop(); m_started = false; m_read = m_written; m_starvedAt = -1f; }
+                    }
+                    else
+                    {
+                        // Satz zu Ende: anhalten, beim naechsten Paket neu vorpuffern
+                        m_src.Stop(); m_started = false; m_starvedAt = -1f;
+                        m_read = m_written;
+                    }
                 }
             }
             // Position: echte Figur, wenn geladen, sonst die Position vom Server

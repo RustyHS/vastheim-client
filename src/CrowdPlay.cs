@@ -23,7 +23,7 @@ namespace RustyCrowd
 
         private class Test
         {
-            public string Name, Hint;
+            public string Name, Hint, Label;      // Label: Show-Abschnitt (Spieltest Event-Show, -crowd_play_show)
             public Setup Kind;
             public string Result = "", Note = "";
             public string Stats = "";
@@ -135,8 +135,23 @@ namespace RustyCrowd
         private string m_msg = "";
         private float m_msgUntil;
 
+        // 16.12.: Spieltest der Event-Show (-crowd_play_show): normale Spielfigur (kein Gottmodus), Testliste = Teile der Show,
+        // "Hinbringen" springt die Show zu diesem Teil (ev show jump <Teil>), "Passt"/"Problem" wie immer
+        public static bool ShowMode;
         private void Awake()
         {
+            ShowMode = CrowdBench.Arg("-crowd_play_show", "") != "";
+            if (ShowMode)
+            {
+                m_tests.Clear();
+                m_tests.Add(new Test { Name = "Lobby und Begruessung an der Buehne", Label = "LOBBY", Hint = "Buehne 30 m, Leinwand 29 m, Begruessungsvideo, Feuerwerk, Geschenk (Yule-Muetze) vor die Fuesse. Achte auf: wirkt es gross genug, laeuft Video + Ton, Abendlicht, Fackeln." });
+                // 18.12. abends: Ablauf wie die Event-Show n160 (Konvoi statt The Walls, Jarl-Duelle nach dem Raid)
+                m_tests.Add(new Test { Name = "Iron Run (Konvoi gegen Angreifer)", Label = "THE IRON RUN", Hint = "Erst das Erklaervideo. Konvoi: Karren ankuppeln (E), den Fackeln nach zur eigenen Base ziehen, im Fackelkreis gibt dein Client automatisch ab - ein voller Karren daheim = Sieg. Angreifer: du wartest am Hinterhalt (zu frueh loslaufen = zurueck), er geht auf, wenn der Konvoi nah ist; Karren klauen und ins Versteck (Fackelkreis) ziehen. Achte auf: verstehst du sofort, was du tun sollst? Ist es zu leicht/zu schwer?" });
+                m_tests.Add(new Test { Name = "Raid mit Schiffen", Label = "THE RAID", Hint = "Dorf auf einer Insel (bei vielen Spielern bis zu 3 Inseln gleichzeitig, je Insel andere Waffen). Angreifer am Ufer gegenueber mit Flotte. Ausruestung kommt direkt ins Inventar. Vorbereitung, dann Horn: Rueckenwind - rueber segeln, anlanden (erster an Land = Brueckenkopf, Respawn am Strand), Ward zerstoeren. Teste: Schiff steuern, Anlanden, Respawn." });
+                m_tests.Add(new Test { Name = "Jarl-Duelle", Label = "JARL DUELS", Hint = "Die Jarls der groessten Clans kaempfen in der Mitte des Theaters, jedes Duell mit anderen Waffen, sonst kann niemand treffen. Achte auf: sieht man das gut vom Sitzplatz, Ansage, Feuerwerk beim Sieger." });
+                m_tests.Add(new Test { Name = "Ragnarok", Label = "RAGNAROK", Hint = "Finale: Himmel wird blutrot, Moder steigt auf, Odin und sein Wolf kaempfen mit euch gegen den Drachen, alle bekommen einen Bogen. Danach Walhalla ueber der Leinwand - Walkueren tragen dich hinauf. Achte auf: ruckelt es, versteht man, was zu tun ist?" });
+                m_tests.Add(new Test { Name = "Zeremonie", Label = "CEREMONY", Hint = "Oben in Walhalla (Odin dahinter): Bestenliste, Clan-Wertung, Kroenung (Sieger-Clan + bester Wikinger bekommen Lichtsaeule + Krone), Feuerwerk - dann bringen dich die Walkueren wieder runter." });
+            }
             m_control = CrowdBench.Arg("-crowd_control", "");
             string outDir = CrowdBench.Arg("-crowd_out", "");
             if (outDir != "")
@@ -165,19 +180,23 @@ namespace RustyCrowd
             var p = Player.m_localPlayer;
             if (!m_prepped && p != null && now > 3f)
             {
-                try
+                if (!ShowMode)
                 {
-                    p.SetGodMode(true);      // keine Monster, kein Tod
-                    p.SetGhostMode(true);
+                    try
+                    {
+                        p.SetGodMode(true);      // keine Monster, kein Tod
+                        p.SetGhostMode(true);
+                    }
+                    catch (Exception e) { CrowdPlugin.Log.LogWarning("Spieltest: Gottmodus: " + e.Message); }
+                    Control("day");
+                    try { if (EnvMan.instance != null) EnvMan.instance.SetForceEnvironment("Clear"); } catch { }
                 }
-                catch (Exception e) { CrowdPlugin.Log.LogWarning("Spieltest: Gottmodus: " + e.Message); }
-                Control("day");
-                try { if (EnvMan.instance != null) EnvMan.instance.SetForceEnvironment("Clear"); } catch { }
                 m_prepped = true;
                 Auto = CrowdBench.Arg("-crowd_play_auto", "") != "";
                 Open = !Auto;
                 if (!Open) StartCoroutine(AutoRun(CrowdBench.Arg("-crowd_play_auto", ""), float.Parse(CrowdBench.Arg("-crowd_play_hold", "30"), CultureInfo.InvariantCulture)));
-                Msg("Testliste: F10 auf/zu. Bei jedem Test auf \"Hinbringen\" - der Rest geht von allein.");
+                Msg(ShowMode ? "Event-Show: laeuft von allein. F10 = Testliste (Teil ueberspringen/wiederholen, Passt/Problem)." : "Testliste: F10 auf/zu. Bei jedem Test auf \"Hinbringen\" - der Rest geht von allein.");
+                if (ShowMode) Open = false;
                 Save();
             }
             if (Input.GetKeyDown(KeyCode.F10) && !Auto) Open = !Open;
@@ -693,6 +712,13 @@ namespace RustyCrowd
             m_active = i;
             var p = Player.m_localPlayer;
             if (p == null) yield break;
+            if (ShowMode)
+            {
+                Control("ev show jump " + t.Label);
+                Status(t.Name + ": die Show springt zu diesem Teil. F10 zu und mitspielen.");
+                Open = false; Save(); m_setup = null;
+                yield break;
+            }
             // Reste vom vorigen Test aufraeumen
             Control("build 0"); Control("zonegen 0"); Control("life 0"); Control("dungeon 0"); Control("die 0"); Control("shout 0"); Control("dig 0"); Control("flood 0"); Control("ship 0"); Control("valk 0"); Control("tomblife 90"); Control("hitme 0"); Control("hop 0"); Control("grief 0"); Control("spam 0");
             try { if (Minimap.instance != null && Minimap.instance.m_mode == Minimap.MapMode.Large) Minimap.instance.SetMapMode(Minimap.MapMode.Small); } catch { }
@@ -1377,7 +1403,7 @@ namespace RustyCrowd
             try
             {
                 var sb = new StringBuilder();
-                sb.AppendLine("# Spieltest 1000 Spieler " + DateTime.Now.ToString("dd.MM.yyyy HH:mm"));
+                sb.AppendLine((ShowMode ? "# Spieltest Event-Show " : "# Spieltest 1000 Spieler ") + DateTime.Now.ToString("dd.MM.yyyy HH:mm"));
                 sb.AppendLine();
                 sb.AppendLine("Spieler geladen: " + (CrowdLod.I != null ? CrowdLod.I.Remote : 0));
                 sb.AppendLine();
@@ -1487,11 +1513,21 @@ namespace RustyCrowd
 
         [HarmonyPatch(typeof(Character), "RPC_Damage")]
         [HarmonyPrefix]
-        private static void CountHitOnMe(Character __instance) { if ((object)__instance == Player.m_localPlayer) CrowdPlay.HitsOnMe++; }
+        private static void CountHitOnMe(Character __instance)
+        {
+            if ((object)__instance != Player.m_localPlayer) return;
+            CrowdPlay.HitsOnMe++;
+            try { if (ShowFx.SeatLocked) ShowFx.SeatFree("getroffen"); } catch { }      // 19.12.: wer auf dem Sitzplatz angegriffen wird, kann sich wehren
+        }
 
         [HarmonyPatch(typeof(PlayerController), "TakeInput")]
         [HarmonyPostfix]
         private static void ControllerInput(ref bool __result) { if (CrowdPlay.Open || CrowdPlay.Auto) __result = false; }
+
+        // 19.12.: Sitzplatz-Sperre der Event-Show - laufen/springen/angreifen aus, umschauen (look) bleibt
+        [HarmonyPatch(typeof(PlayerController), "TakeInput")]
+        [HarmonyPostfix]
+        private static void SeatLockInput(bool look, ref bool __result) { if (!look && ShowFx.SeatLocked) __result = false; }
 
         [HarmonyPatch(typeof(Player), "TakeInput")]
         [HarmonyPostfix]

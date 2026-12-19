@@ -545,6 +545,17 @@ namespace RustyCrowd
         public static long CollideRestored;
         private static int now_frame => Time.frameCount;
 
+        // Gastgeber-Figur (Server-Objekt ohne Besitzer, Merker "vh_figure") - einmal pro Figur nachsehen
+        private static readonly int k_figMark = "vh_figure".GetStableHashCode();
+        private readonly Dictionary<Player, bool> m_isFig = new Dictionary<Player, bool>();
+        private bool IsFigure(Player p)
+        {
+            if (m_isFig.TryGetValue(p, out bool f)) return f;
+            var nv = p.GetComponent<ZNetView>(); var z = nv != null ? nv.GetZDO() : null;
+            f = z != null && z.GetBool(k_figMark);
+            if (m_isFig.Count > 512) m_isFig.Clear();
+            m_isFig[p] = f; return f;
+        }
         private void UpdateTiers(float now)
         {
             try { IgnorePlayerCollisions(); } catch (Exception e) { LogOnce("Zusammenstoesse", e); }
@@ -558,6 +569,7 @@ namespace RustyCrowd
             {
                 var p = players[i];
                 if (p == null || p == local) continue;
+                if (IsFigure(p)) continue;      // 16.12.: Gastgeber-Figur auf der Buehne immer echt zeichnen (keine Menge/LOD/Schlaf)
                 if (!m_states.TryGetValue(p, out var st))
                 {
                     Prof.B(Prof.Create);
@@ -1446,14 +1458,16 @@ namespace RustyCrowd
             if (CrowdPlugin.Bench && CrowdBench.Arg("-crowd_gui", "0") != "1") return;
             bool toast = Time.unscaledTime < m_toastUntil;
             if (!toast && !CrowdPlugin.CfgShowStats.Value) return;
-            if (Remote < 20 && !toast) return;
+            // 11.12. (Test 1: "FPS-Leiste verschwindet nach dem ersten Tod"): sie stand nur da, solange mindestens 20 Spieler geladen
+            // waren - nach dem Respawn abseits der Menge war sie weg. Auf einem Vastheim-Server jetzt immer.
+            if (Remote < 20 && !toast && !EventNet.Connected) return;
             if (m_style == null)
             {
                 m_style = new GUIStyle(GUI.skin.label) { fontSize = 15 };
                 m_style.normal.textColor = Color.white;
             }
             m_fpsAvg = Mathf.Lerp(m_fpsAvg <= 0f ? 60f : m_fpsAvg, 1f / Mathf.Max(0.001f, Time.unscaledDeltaTime), 0.05f);
-            string txt = toast ? m_toast : ("FPS " + m_fpsAvg.ToString("0") + "  |  Crowd LOD " + (S.Any ? "ON" : "OFF") + " (F8)" + (CrowdPlugin.LowEnd ? " low-end" : "") + "  |  players " + Remote + ", on screen " + Visible
+            string txt = toast ? m_toast : ("FPS " + m_fpsAvg.ToString("0") + "  |  Crowd LOD " + (S.Any ? "ON" : "OFF") + " (F8)" + (CrowdPlugin.LowEnd ? " low-end" : "") + "  |  players nearby " + Remote + ", on screen " + Visible
                 + (S.Any ? "  |  full " + TierCount[0] + " / mid " + TierCount[1] + " / far " + (TierCount[2] + TierCount[3]) + (S.Impostor ? " (impostors " + ImpCount + ")" : "") : ""));
             GUI.Label(new Rect(12, 8, 900, 26), txt, m_style);
         }

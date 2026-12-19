@@ -12,7 +12,7 @@ namespace RustyCrowd
     // billiger dargestellt (Crowd-LOD), damit hunderte Wikinger im Bild bleiben koennen.
     // F8 schaltet die Optimierung im Spiel an/aus (zum Vergleichen).
     // Mit -crowdbench startet zusaetzlich der automatische Messlauf.
-    [BepInPlugin("rusty.crowd", "Vastheim Client", "0.6.2")]
+    [BepInPlugin("rusty.crowd", "Vastheim Client", "0.6.4")]
     public class CrowdPlugin : BaseUnityPlugin
     {
         public static CrowdPlugin Instance;
@@ -104,6 +104,10 @@ namespace RustyCrowd
             h.PatchAll(typeof(TriggerPatches));
             h.PatchAll(typeof(UpSyncPatch));
             h.PatchAll(typeof(GhostCreatePatch));
+            try { h.PatchAll(typeof(FigureVisPatch)); } catch (System.Exception e) { Log.LogWarning("Gastgeber-Figur: " + e.Message); }
+            try { h.PatchAll(typeof(SpectacleShotPatch)); } catch (System.Exception e) { Log.LogWarning("Pfeile auf den Drachen: " + e.Message); }
+            try { h.PatchAll(typeof(CrowdWalkPatch)); } catch (System.Exception e) { Log.LogWarning("Regie laufen: " + e.Message); }
+            try { h.PatchAll(typeof(SpectacleNoPvpPatch)); } catch (System.Exception e) { Log.LogWarning("Kampf ohne Spieler-Schaden: " + e.Message); }
             try { h.PatchAll(typeof(GhostHitPatch)); } catch (System.Exception e) { Log.LogWarning("Geister-Treffer: " + e.Message); }
             h.PatchAll(typeof(MapPinPatch));
             try { h.PatchAll(typeof(ChatCapPatch)); } catch (System.Exception e) { Log.LogWarning("ChatCap: " + e.Message); }
@@ -116,6 +120,9 @@ namespace RustyCrowd
             TrailMeshFix.Init(h);
             h.PatchAll(typeof(CrowdClosestPlayerPatch));
             h.PatchAll(typeof(CrowdAreaReadyPatch));
+            try { h.PatchAll(typeof(TeleportGiveUpPatch)); } catch (System.Exception e) { Log.LogWarning("Teleport-Notbremse: " + e.Message); }
+            try { h.PatchAll(typeof(ClanUiPatches)); } catch (System.Exception e) { Log.LogWarning("Clan-Menue: " + e.Message); }
+            try { h.PatchAll(typeof(ClanMap)); } catch (System.Exception e) { Log.LogWarning("Clan-Karte: " + e.Message); }
             if (Bench)
             {
                 Application.runInBackground = true;
@@ -144,6 +151,9 @@ namespace RustyCrowd
             go.AddComponent<CrowdBaseRunner>();
             go.AddComponent<CrowdLodLate>();
             go.AddComponent<CrowdMountLate>();
+            go.AddComponent<LoadWatch>();
+            go.AddComponent<TeamDots>();
+            go.AddComponent<RingView>();
             CrowdSleepTest.Init(h);
             try { PieceBatch.Init(h); } catch (System.Exception e) { Logger.LogWarning("Gebaeude backen: " + e); }
             try { EventNet.Init(h); EventTest.Init(); } catch (System.Exception e) { Logger.LogWarning("Event-Teile: " + e); }

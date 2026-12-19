@@ -18,10 +18,13 @@ namespace RustyCrowd
         public static bool Admin;
         public static string Collide = "";   // 09.12. vom Server: crowd (Standard) | off | on; leer = aelterer Server -> crowd
         public static bool PvpForce;         // Server: PvP ist fuer alle an und laesst sich nicht abschalten (Schutzzonen gelten weiter)
+        public static bool GraveMats;        // 11.12. Server: beim Tod nur Materialien ins Grab, Ausruestung (auch nicht angelegte) bleibt beim Spieler (12.12.: nicht mehr benutzt)
+        public static bool GraveLock;
+        public static bool ClansOn;          // 12.12. Server hat Clans an: Kriegsbanner/Aussenposten-Stein im Hammer, Clan-Menue am Ward        // 12.12. Server: Ausruestung bleibt im Grab, nur der Tote darf sie nehmen; andere nur Materialien
         public static int TestTools = -1;    // 1 = Server erlaubt Test-Werkzeuge, 0 = nicht, -1 = Server sagt nichts dazu (aelterer Server)
         public static int Version;           // zaehlt jede neue Einstellung vom Server
 
-        public static void Begin() { Voice = false; SpawnProtect = 0f; SafeRadius = 0f; Motd = ""; Admin = false; PvpForce = false; Collide = ""; }
+        public static void Begin() { EventMedia.BuildFree = ""; Voice = false; SpawnProtect = 0f; SafeRadius = 0f; Motd = ""; Admin = false; PvpForce = false; Collide = ""; GraveMats = false; GraveLock = false; ClansOn = false; RingView.ClearFromServer(); }
         public static void Reset() { Begin(); VoiceRange = 40f; }
 
         public static void Set(string k, string v)
@@ -39,6 +42,11 @@ namespace RustyCrowd
                     case "safez": SafeCenter.z = float.Parse(v, ci); break;
                     case "motd": Motd = v ?? ""; break;
                     case "pvpforce": PvpForce = v == "1"; break;
+                    case "gravemats": GraveMats = v == "1"; break;
+                    case "gravelock": GraveLock = v == "1"; break;
+                    case "clans": ClansOn = v == "1"; break;
+                    case "buildfree": EventMedia.BuildFree = v ?? ""; break;
+                    case "ringin": case "ringmid": case "ringnames": RingView.SetFromServer(k, v); break;
                     case "collide": Collide = (v ?? "").Trim().ToLowerInvariant(); break;
                     case "testtools": TestTools = v == "1" ? 1 : 0; break;
                     case "admin": Admin = v == "1" && CrowdBench.Arg("-crowd_noadmin", "0") == "0"; break;   // Test: so tun, als waere man kein Admin
@@ -50,6 +58,8 @@ namespace RustyCrowd
         public static void Applied()
         {
             Version++;
+            try { ClanUiPatches.ApplyPieces(); } catch { }
+            if (TestTools == 1 && CrowdBench.Arg("-crowd_admintest", "0") == "1") Admin = true;      // nur auf Test-Servern: Kino-Test ohne Admin-Liste
             // Test-Werkzeuge (Messlauf, Szenarien, Regie-Kamera ...) laufen nur mit -crowd... Startparametern. Auf einem Server,
             // der sie nicht ausdruecklich erlaubt (Event-Server), wird das Spiel dann sofort beendet - bevor irgendwas davon startet.
             if (TestTools == 0 && CrowdPlugin.TestFlags.Length > 0)
@@ -67,7 +77,7 @@ namespace RustyCrowd
     // Verbindung zum Server fuer die Event-Teile + Chat-/Konsolenbefehle + Durchsagen
     public static class EventNet
     {
-        public const int Proto = 1;
+        public const int Proto = EventMedia.Proto;      // 15.12.: 2 = Leinwand/Medien/Bau-Rausch
         public static ZRpc Rpc;
         public static bool Connected => Rpc != null;
         public static string LastReply = "";
@@ -89,8 +99,22 @@ namespace RustyCrowd
                 rpc.Register<string>("RustyAdminReply", (r, text) => { LastReply = text ?? ""; Say(LastReply); });
                 rpc.Register<ZPackage>("RustyCinemaFeed", (r, pkg) => Cinema.OnFeed(pkg));
                 rpc.Register<ZPackage>("RustyPins", (r, pkg) => EventPins.OnPins(pkg));
+                rpc.Register<ZPackage>("RustyTeams", (r, pkg) => TeamDots.OnTeams(pkg));
+                rpc.Register<float>("RustyRaidLoot", (r, pct) => TeamDots.OnRaidLoot(pct));
+                rpc.Register<bool>("RustyRaidKeep", (r, on) => TeamDots.OnRaidKeep(on));
+                rpc.Register<string>("RustyClanUiState", (r, s) => ClanUi.OnState(s));
+                rpc.Register<string>("RustyClanUiTarget", (r, s) => ClanUi.OnTarget(s));
+                rpc.Register<string>("RustyClanUiMsg", (r, s) => ClanUi.OnMsg(s));
+                rpc.Register<string>("RustyOdinBack", (r, s) => ClanUi.OnOdinBack(s));
+                rpc.Register<ZPackage>("RustyClanTags", (r, pkg) => ClanMap.OnTags(pkg));
+                rpc.Register<string>("RustyMedia", (r, s) => EventMedia.OnMedia(s));
+                rpc.Register<string>("RustyScreen", (r, s) => EventMedia.OnScreen(s));
+                rpc.Register<string>("RustyPlay", (r, s) => EventMedia.OnPlay(s));
+                rpc.Register<string>("RustyFeat", (r, s) => FeatUi.OnFeat(s));
+                rpc.Register<ZPackage>("RustyMyPlots", (r, pkg) => ClanMap.OnPlots(pkg));
                 rpc.Invoke("RustyVoiceHello", VoiceChat.Proto);
                 rpc.Invoke("RustyEventHello", Proto);
+                rpc.Invoke("RustyTeamsHello", 1);
                 try { rpc.Invoke("RustyJoinInfo", VastJoin.Info()); } catch { }
             }
             catch (Exception e) { CrowdPlugin.Log.LogWarning("Event-Verbindung: " + e.Message); }
@@ -100,9 +124,13 @@ namespace RustyCrowd
         {
             Rpc = null;
             EventPins.Clear();
+            TeamDots.Clear();
+            RingView.ClearFromServer();
             GroupName = ""; GroupMembers = "";
             VoiceChat.ResetAll();
             Cinema.ForceOff();
+            try { EventMedia.Disconnected(); } catch { }
+            try { FeatUi.Disconnected(); } catch { }
         }
 
         public static void Send(string method, params object[] args)
@@ -153,6 +181,9 @@ namespace RustyCrowd
                 if (args.Length >= 2 && args[1] == "test") { VoiceChat.Loopback = !VoiceChat.Loopback; args.Context?.AddString("mic test " + (VoiceChat.Loopback ? "on - you hear yourself (push to talk: " + CrowdPlugin.CfgVoiceKey.Value + ")" : "off")); return; }
                 args.Context?.AddString(VoiceChat.StatusLine());
             });
+            // 11.12.: Clans und Raids (gleich wie "!clan ..." / "!raid ..." im Chat)
+            new Terminal.ConsoleCommand("clan", "clans: '/clan help'", args => Send("RustyChatCmd", "!clan " + (args.Length >= 2 ? args.ArgsAll : "")));
+            new Terminal.ConsoleCommand("raid", "declared clan raids: '/raid help'", args => Send("RustyChatCmd", "!raid " + (args.Length >= 2 ? args.ArgsAll : "")));
             // Admin (der Server prueft selbst, ob man Admin ist)
             new Terminal.ConsoleCommand("ev", "[admin] event command, '/ev help'", args => Send("RustyAdminCmd", args.Length >= 2 ? args.ArgsAll : "status"));
             new Terminal.ConsoleCommand("announce", "[admin] <text> big announcement for everyone", args => Send("RustyAdminCmd", "announce " + args.ArgsAll));
@@ -174,6 +205,10 @@ namespace RustyCrowd
             go.AddComponent<Announcer>();
             go.AddComponent<SpawnGuard>();
             go.AddComponent<Cinema>();
+            EventMedia.Init(go);
+            OdinBar.Init(go);
+            SpectacleFx.Init(go);
+            try { h.PatchAll(typeof(OdinHotbarPatch)); } catch (Exception e) { CrowdPlugin.Log.LogWarning("Odin-Leiste: " + e.Message); }
             try { h.PatchAll(typeof(SpawnGuardPatches)); } catch (Exception e) { CrowdPlugin.Log.LogWarning("Spawn-Schutz: " + e.Message); }
             try { h.PatchAll(typeof(CinemaPatches)); } catch (Exception e) { CrowdPlugin.Log.LogWarning("Kinomodus: " + e.Message); }
         }
@@ -191,6 +226,7 @@ namespace RustyCrowd
 
         public static void Show(string title, string text, float secs, bool chime)
         {
+            if (CrowdDirector.Clean) return;      // 16.12.: Aufnahmen ohne Einblendungen
             s_title = title ?? ""; s_text = text ?? "";
             s_start = Time.unscaledTime; s_until = s_start + Mathf.Clamp(secs, 1f, 60f);
             Shown++;

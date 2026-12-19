@@ -124,12 +124,21 @@ namespace RustyCrowd
             if (__result && (object)__instance == Player.m_localPlayer && SpawnGuard.IsProtected) SpawnGuard.End("you attacked");
         }
 
+        // Kraefte an den Opfersteinen (ItemStand mit Guardian Power) fragen in Vanilla auch CheckAccess ab -
+        // die muessen in der Schutzzone weiter gehen (Test 9.12.: "getting the forsaken power doesnt work")
+        private static int s_powerFrame = -1;
+        [HarmonyPatch(typeof(ItemStand), nameof(ItemStand.Interact)), HarmonyPrefix]
+        private static void PowerInteract(ItemStand __instance) { if (__instance != null && __instance.m_guardianPower != null) s_powerFrame = Time.frameCount; }
+        [HarmonyPatch(typeof(ItemStand), nameof(ItemStand.GetHoverText)), HarmonyPrefix]
+        private static void PowerHover(ItemStand __instance) { if (__instance != null && __instance.m_guardianPower != null) s_powerFrame = Time.frameCount; }
+
         // Bauen, Abreissen, Graben, Truhen, Tueren: in der Schutzzone wie in einem fremden Schutzgebiet
         private static float s_nextMsg;
         [HarmonyPatch(typeof(PrivateArea), nameof(PrivateArea.CheckAccess)), HarmonyPostfix]
         private static void Access(Vector3 point, float radius, bool flash, ref bool __result)
         {
             if (!__result || EventCfg.SafeRadius <= 0f || EventCfg.Admin) return;
+            if (s_powerFrame == Time.frameCount) return;
             if (!SpawnGuard.InSafeZone(point, radius)) return;
             __result = false;
             SpawnGuard.BuildBlocked++;

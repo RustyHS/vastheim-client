@@ -219,15 +219,74 @@ namespace RustyCrowd
     [HarmonyPatch(typeof(ZNet), "GetOtherPublicPlayers")]
     internal static class MapPinPatch
     {
+        // 11.12. (Test 1: "Spielermarker auf der Karte zappeln"): Valheim ordnet Markierung Nr. i dem Spieler Nr. i der Liste zu.
+        // Die Liste wurde hier jedes Bild nach Entfernung sortiert - sobald zwei Spieler die Reihenfolge tauschten, sprangen ihre
+        // Markierungen hin und her (Name wechselt -> Valheim setzt die Markierung sofort um). Jetzt: die naechsten auswaehlen, dann
+        // fest nach Spieler sortieren. Und wer in der Naehe geladen ist, bekommt seine echte Position (die Liste vom Server kommt
+        // bei vielen Spielern nur alle 10 s).
+        // 11.12. nachts (A/B-Messung: mit Live-Positionen 1000 Spieler dicht -16 % FPS): Valheim baut die Karten-Markierungen neu,
+        // sobald sich eine Position aendert oder in einem Platz ein anderer Name steht (Wortfilter + Namensschild). Live-Positionen
+        // jedes Bild und eine Auswahl, die jedes Bild neu sortiert wird, hiessen: jedes Bild alles neu. Jetzt: Auswahl und Positionen
+        // nur 1x pro Sekunde, und wer in der Auswahl bleibt, behaelt seinen Platz (= seine Markierung).
+        private static float s_next;
+        private static readonly List<ZNet.PlayerInfo> s_cache = new List<ZNet.PlayerInfo>();
+        private static readonly List<ZDOID> s_slots = new List<ZDOID>();
+        private static readonly Dictionary<ZDOID, ZNet.PlayerInfo> s_pick = new Dictionary<ZDOID, ZNet.PlayerInfo>();
+        private static readonly List<ZNet.PlayerInfo> s_new = new List<ZNet.PlayerInfo>();
+        private static readonly Comparison<ZNet.PlayerInfo> s_byUser = (a, b) =>
+        {
+            int c = a.m_characterID.UserID.CompareTo(b.m_characterID.UserID);
+            return c != 0 ? c : a.m_characterID.ID.CompareTo(b.m_characterID.ID);
+        };
         private static void Postfix(List<ZNet.PlayerInfo> playerList)
         {
+            float now = Time.time;
+            if (now < s_next && now > s_next - 5f)
+            {
+                playerList.Clear(); playerList.AddRange(s_cache);
+                return;
+            }
+            s_next = now + 1f;
+            try
+            {
+                var man = ZDOMan.instance;
+                if (man != null)
+                    for (int i = 0; i < playerList.Count; i++)
+                    {
+                        var pi = playerList[i];
+                        if (pi.m_characterID.IsNone()) continue;
+                        var z = man.GetZDO(pi.m_characterID);
+                        if (z == null) continue;
+                        pi.m_position = z.GetPosition(); playerList[i] = pi;
+                    }
+            }
+            catch { }
             int max = CrowdPlugin.CfgMapPins != null ? CrowdPlugin.CfgMapPins.Value : 40;
-            if (max <= 0 || playerList.Count <= max) return;
-            var me = Player.m_localPlayer;
-            if (me == null) { playerList.RemoveRange(max, playerList.Count - max); return; }
-            Vector3 p = me.transform.position;
-            playerList.Sort((a, b) => (a.m_position - p).sqrMagnitude.CompareTo((b.m_position - p).sqrMagnitude));
-            playerList.RemoveRange(max, playerList.Count - max);
+            if (max > 0 && playerList.Count > max)
+            {
+                var me = Player.m_localPlayer;
+                if (me != null)
+                {
+                    Vector3 p = me.transform.position;
+                    playerList.Sort((a, b) => (a.m_position - p).sqrMagnitude.CompareTo((b.m_position - p).sqrMagnitude));
+                }
+                playerList.RemoveRange(max, playerList.Count - max);
+            }
+            // feste Plaetze: wer bleibt, behaelt seinen Platz; Neue fuellen freie Plaetze (nach Spieler sortiert)
+            s_pick.Clear();
+            foreach (var pi in playerList) s_pick[pi.m_characterID] = pi;
+            s_new.Clear();
+            for (int i = s_slots.Count - 1; i >= 0; i--) if (!s_pick.ContainsKey(s_slots[i])) s_slots[i] = ZDOID.None;
+            var have = new HashSet<ZDOID>(s_slots);
+            foreach (var pi in playerList) if (!have.Contains(pi.m_characterID)) s_new.Add(pi);
+            s_new.Sort(s_byUser);
+            int k = 0;
+            for (int i = 0; i < s_slots.Count && k < s_new.Count; i++) if (s_slots[i].IsNone()) s_slots[i] = s_new[k++].m_characterID;
+            while (k < s_new.Count) s_slots.Add(s_new[k++].m_characterID);
+            s_slots.RemoveAll(id => id.IsNone());      // Luecken schliessen (passiert nur, wenn die Auswahl kleiner wird)
+            playerList.Clear();
+            foreach (var id in s_slots) if (s_pick.TryGetValue(id, out var pi)) playerList.Add(pi);
+            s_cache.Clear(); s_cache.AddRange(playerList);
         }
     }
 }

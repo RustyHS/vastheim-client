@@ -23,7 +23,7 @@ namespace RustyCrowd
     //  Alles nur Oberflaeche: wer nicht updatet oder per IP joint, merkt nichts. Fehler hier duerfen das Spiel nie stoeren (try/catch).
     public static class VastJoin
     {
-        public const string Version = "0.6.2";
+        public const string Version = "0.6.4";
         public static ConfigEntry<bool> CfgButton;
         public static ConfigEntry<string> CfgAddress, CfgStatusUrl, CfgMusicSelect, CfgMusicLoad;
 
@@ -49,6 +49,7 @@ namespace RustyCrowd
             Dev = Array.Exists(Environment.GetCommandLineArgs(), a => a.Equals("-vastui_dev", StringComparison.OrdinalIgnoreCase));
             try { h.PatchAll(typeof(VastJoinPatches)); CrowdPlugin.Log.LogInfo("Join-Button: bereit (" + CfgAddress.Value + ")"); }
             catch (Exception e) { CrowdPlugin.Log.LogWarning("Join-Button Patches: " + e.Message); }
+            try { h.PatchAll(typeof(GraveLock)); } catch (Exception e) { CrowdPlugin.Log.LogWarning("Grab-Sperre: " + e.Message); }
             if (Dev)
             {
                 try
@@ -76,6 +77,24 @@ namespace RustyCrowd
             try { var s = Chars(); if (s.Add(file)) File.AppendAllText(ListPath, file + Environment.NewLine); } catch (Exception e) { CrowdPlugin.Log.LogWarning("Vastheim-Charakterliste: " + e.Message); }
         }
 
+        static string UsedPath => Path.Combine(Paths.ConfigPath, "vastheim_characters_used.txt");
+        public static List<string> Used()
+        {
+            var l = new List<string>();
+            try { if (File.Exists(UsedPath)) foreach (var x in File.ReadAllLines(UsedPath)) if (x.Trim().Length > 0) l.Add(x.Trim()); } catch { }
+            return l;
+        }
+        public static void AddUsed(string file)
+        {
+            try
+            {
+                var l = Used(); l.RemoveAll(x => string.Equals(x, file, StringComparison.OrdinalIgnoreCase)); l.Add(file);
+                if (l.Count > 20) l.RemoveRange(0, l.Count - 20);
+                File.WriteAllLines(UsedPath, l);
+            }
+            catch (Exception e) { CrowdPlugin.Log.LogWarning("Vastheim-Charakterliste (benutzt): " + e.Message); }
+        }
+
         public static string Info() { return "via=" + Via + ",fresh=" + (Fresh ? 1 : 0) + ",ver=" + Version; }
 
         // ---- Klick auf den Button
@@ -101,13 +120,18 @@ namespace RustyCrowd
             {
                 var list = s_profiles.GetValue(fs) as List<PlayerProfile>;
                 var mine = Chars(); string pick = null;
-                if (list != null) for (int i = list.Count - 1; i >= 0; i--) if (mine.Contains(list[i].GetFilename())) { pick = list[i].GetFilename(); break; }
+                // zuletzt in Vastheim gespielte Figur zuerst (11.12.), sonst die zuletzt ueber den Button erstellte
+                var used = Used();
+                if (list != null) for (int u = used.Count - 1; u >= 0 && pick == null; u--) foreach (var pp in list) if (string.Equals(pp.GetFilename(), used[u], StringComparison.OrdinalIgnoreCase)) { pick = pp.GetFilename(); break; }
+                if (list != null && pick == null) for (int i = list.Count - 1; i >= 0; i--) if (mine.Contains(list[i].GetFilename())) { pick = list[i].GetFilename(); break; }
                 if (pick != null) { s_setSel.Invoke(fs, new object[] { pick }); CrowdPlugin.Log.LogInfo("Join-Button: Vastheim-Charakter " + pick + " gewaehlt"); }
                 else { fs.OnCharacterNew(); CrowdPlugin.Log.LogInfo("Join-Button: noch kein Vastheim-Charakter -> neu erstellen"); }
                 PlayMusic(CfgMusicSelect.Value, false);
             }
             catch (Exception e) { CrowdPlugin.Log.LogWarning("Join-Button Charakter: " + e.Message); }
         }
+
+        public static void Select(FejdStartup fs, string file) { s_setSel.Invoke(fs, new object[] { file }); }
 
         public static string SelectedFile(FejdStartup fs)
         {
@@ -608,7 +632,7 @@ namespace RustyCrowd
         };
         static readonly string[] Steps = { "CONNECTING TO THE REALM", "ENTERING VASTHEIM", "LOADING THE WORLD", "THE VALKYRIE IS ON HER WAY", "WELCOME TO VASTHEIM" };
 
-        GameObject m_root; CanvasGroup m_group; RectTransform m_art, m_fill; TextMeshProUGUI m_step, m_tip, m_pct, m_realm;
+        GameObject m_root; CanvasGroup m_group; RectTransform m_art, m_fill; TextMeshProUGUI m_step, m_tip, m_pct, m_realm, m_esc;
         float m_t0, m_progress, m_tipAt, m_doneAt = -1f, m_alpha; int m_tipIdx; bool m_failed, m_sawGame;
 
         public static bool Preview;
@@ -684,6 +708,9 @@ namespace RustyCrowd
             VastUI.Img(m_fill, VastUI.Bar, Color.white);
             m_pct = VastUI.Label(m_root.transform, "Pct", new Vector2(0.5f, 0f), new Vector2(0f, 0f), new Vector2(566f, 58f), new Vector2(100f, 28f), "0%", 18f, VastUI.Muted, false, TextAlignmentOptions.MidlineLeft);
             m_realm = VastUI.Label(m_root.transform, "Realm", new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-40f, 22f), new Vector2(700f, 26f), "", 16f, VastUI.Muted, false, TextAlignmentOptions.MidlineRight);
+            // 11.12. (Test 1: "kein Exit-Button, der Bildschirm bleibt fuer immer"): nach 15 s Hinweis, ESC schliesst ihn
+            m_esc = VastUI.Label(m_root.transform, "Esc", new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-40f, -36f), new Vector2(600f, 26f), "", 16f, VastUI.Muted, false, TextAlignmentOptions.MidlineRight);
+            m_esc.characterSpacing = 4f;
         }
 
         void Update()
@@ -710,6 +737,11 @@ namespace RustyCrowd
             var fs = FejdStartup.instance;
             if (!Preview && !m_sawGame && age > 2f && fs != null && fs.m_mainMenu != null && fs.m_mainMenu.activeInHierarchy) m_failed = true;
             if (!Preview && age > 1f && UnifiedPopup.IsVisible()) m_failed = true;
+            // 11.12.: schon im Spiel gewesen und jetzt wieder im Hauptmenue (Rauswurf, Verbindung weg) -> weg damit.
+            // Vorher blieb der Bildschirm dann bis zu 4 Minuten ueber dem Menue liegen und man kam an nichts ran.
+            if (!Preview && m_sawGame && Game.instance == null && fs != null) m_failed = true;
+            if (!Preview && age > 5f && Input.GetKeyDown(KeyCode.Escape)) { m_failed = true; CrowdPlugin.Log.LogInfo("Ladebildschirm: mit ESC geschlossen"); }
+            if (m_esc != null) m_esc.text = !Preview && age > 15f ? "PRESS ESC TO CLOSE THIS SCREEN" : "";
             // Passwort-Abfrage (Realm zu): Bild kurz weg, damit man tippen kann, danach geht es weiter
             bool pwd = !Preview && ZNet.instance != null && ZNet.instance.InPasswordDialog();
             if (age > 240f) m_failed = true;
@@ -750,10 +782,58 @@ namespace RustyCrowd
                 if (EventNet.Rpc == null || text == null || text.Length > 400) return;
                 string t = text.TrimStart().ToLowerInvariant();
                 if (t.Length < 4 || t[0] != '!') return;
-                if (t.StartsWith("!bug") || t.StartsWith("!report") || t.StartsWith("!status") || t.StartsWith("!lag") || t.StartsWith("!ping"))
+                if (t.StartsWith("!bug") || t.StartsWith("!report") || t.StartsWith("!status") || t.StartsWith("!lag") || t.StartsWith("!ping") || t.StartsWith("!clan") || t.StartsWith("!raid") || t.StartsWith("!feud"))
                     EventNet.Rpc.Invoke("RustyChatCmd", text);
             }
             catch { }
+        }
+
+        // 11.12.: Raid-Tod ohne Verlust (nur fuer Raid-Teilnehmer, Server-Schalter "raid keep client"): kein Grabstein, alles bleibt
+        [HarmonyPatch(typeof(Player), "CreateTombStone"), HarmonyPrefix]
+        static bool RaidKeepGrave(Player __instance)
+        {
+            try { if (TeamDots.RaidKeep && __instance == Player.m_localPlayer) { CrowdPlugin.Log.LogInfo("Raid: Tod ohne Verlust - kein Grabstein, alles bleibt"); return false; } } catch { }
+            return true;
+        }
+
+        // 11.12.: Grab nur mit Materialien - die behaltenen Sachen vor dem Umzug ins Grab herausnehmen, danach an ihren Platz zurueck
+        private static readonly System.Reflection.FieldInfo s_invList = AccessTools.Field(typeof(Inventory), "m_inventory");
+        private static readonly System.Reflection.MethodInfo s_invChanged = AccessTools.Method(typeof(Inventory), "Changed");
+        [HarmonyPatch(typeof(Inventory), "MoveInventoryToGrave"), HarmonyPrefix]
+        static void GravePre(Inventory original, ref List<ItemDrop.ItemData> __state)
+        {
+            __state = null;
+            try
+            {
+                if (!EventCfg.GraveMats || original == null || s_invList == null) return;
+                var list = s_invList.GetValue(original) as List<ItemDrop.ItemData>; if (list == null) return;
+                __state = list.FindAll(TeamDots.GraveKeeps);
+                if (__state.Count > 0) list.RemoveAll(TeamDots.GraveKeeps);
+            }
+            catch (Exception e) { CrowdPlugin.Log.LogWarning("Grab: " + e.Message); __state = null; }
+        }
+        [HarmonyPatch(typeof(Inventory), "MoveInventoryToGrave"), HarmonyPostfix]
+        static void GravePost(Inventory original, List<ItemDrop.ItemData> __state)
+        {
+            if (__state == null || __state.Count == 0) return;
+            try
+            {
+                var list = s_invList.GetValue(original) as List<ItemDrop.ItemData>;
+                list.AddRange(__state);
+                var ps = s_invChanged.GetParameters(); var args = new object[ps.Length];
+                for (int i = 0; i < ps.Length; i++) args[i] = ps[i].HasDefaultValue ? ps[i].DefaultValue : (ps[i].ParameterType.IsValueType ? Activator.CreateInstance(ps[i].ParameterType) : null);
+                s_invChanged.Invoke(original, args);
+                TeamDots.GraveKept += __state.Count;
+                CrowdPlugin.Log.LogInfo("Grab: " + __state.Count + " Ausruestungs-Teile behalten, nur Materialien im Grab");
+            }
+            catch (Exception e) { CrowdPlugin.Log.LogWarning("Grab zurueck: " + e.Message); }
+        }
+
+        // 11.12.: Plot-Status beim Ward (Ring, Clan, Schild)
+        [HarmonyPatch(typeof(PrivateArea), "GetHoverText"), HarmonyPostfix]
+        static void WardHover(PrivateArea __instance, ref string __result)
+        {
+            try { if (!string.IsNullOrEmpty(__result)) __result += RingView.PlotInfo(__instance); } catch { }
         }
 
         [HarmonyPatch(typeof(FejdStartup), "Start"), HarmonyPostfix]
@@ -790,8 +870,13 @@ namespace RustyCrowd
             try
             {
                 // nur wenn die Figur wirklich angelegt wurde (sonst steht noch das neue-Figur-Fenster mit Fehler da)
-                if (!__instance.m_selectCharacterPanel.activeSelf || VastJoin.SelectedFile(__instance) != __state) return;
+                // 11.12. (Test 1: "Charakter musste beim erneuten Joinen neu erstellt werden"): mit Steam-Cloud-Speicherstand taucht
+                // die neue Figur manchmal nicht sofort in der Liste auf -> sie wurde nicht als Vastheim-Figur gemerkt, und beim naechsten
+                // Join ging wieder "neue Figur" auf. Jetzt: angelegt ist angelegt (Auswahlseite wieder offen) -> merken und auswaehlen.
+                if (!__instance.m_selectCharacterPanel.activeSelf) return;
                 VastJoin.AddChar(__state); VastJoin.Fresh = true;
+                if (VastJoin.SelectedFile(__instance) != __state) { try { VastJoin.Select(__instance, __state); } catch { } }
+                if (VastJoin.SelectedFile(__instance) != __state) { CrowdPlugin.Log.LogInfo("Join-Button: neue Figur " + __state + " gemerkt, aber (noch) nicht in der Liste - bitte selbst waehlen"); return; }
                 CrowdPlugin.Log.LogInfo("Join-Button: neuer Vastheim-Charakter " + __state + " -> los");
                 __instance.StartCoroutine(StartSoon(__instance));
             }
@@ -811,6 +896,9 @@ namespace RustyCrowd
                 if (!VastJoin.Mode) return;
                 string f = VastJoin.SelectedFile(__instance);
                 if (f != null && VastJoin.Chars().Contains(f)) VastJoin.Fresh = true;
+                // 11.12.: wer mit einer Figur nach Vastheim geht, bekommt sie beim naechsten Mal wieder vorgeschlagen (auch eine alte;
+                // eigene Liste, damit "fresh" weiter nur fuer ueber den Button erstellte Figuren gilt)
+                if (f != null) VastJoin.AddUsed(f);
                 VastLoading.Show();
             }
             catch { }
