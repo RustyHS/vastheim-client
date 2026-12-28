@@ -12,7 +12,7 @@ namespace RustyCrowd
     // billiger dargestellt (Crowd-LOD), damit hunderte Wikinger im Bild bleiben koennen.
     // F8 schaltet die Optimierung im Spiel an/aus (zum Vergleichen).
     // Mit -crowdbench startet zusaetzlich der automatische Messlauf.
-    [BepInPlugin("rusty.crowd", "Vastheim Client", "0.6.4")]
+    [BepInPlugin("rusty.crowd", "Vastheim Client", "0.6.6")]
     public class CrowdPlugin : BaseUnityPlugin
     {
         public static CrowdPlugin Instance;

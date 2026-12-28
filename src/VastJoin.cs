@@ -23,7 +23,7 @@ namespace RustyCrowd
     //  Alles nur Oberflaeche: wer nicht updatet oder per IP joint, merkt nichts. Fehler hier duerfen das Spiel nie stoeren (try/catch).
     public static class VastJoin
     {
-        public const string Version = "0.6.4";
+        public const string Version = "0.6.6";
         public static ConfigEntry<bool> CfgButton;
         public static ConfigEntry<string> CfgAddress, CfgStatusUrl, CfgMusicSelect, CfgMusicLoad;
 

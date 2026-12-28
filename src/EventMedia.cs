@@ -43,7 +43,7 @@ namespace RustyCrowd
             int n = 0;
             foreach (var line in (list ?? "").Split('\n'))
             {
-                var f = line.Split('|'); if (f.Length < 4 || f[0].Length == 0) continue;
+                var f = line.Split('|'); if (f.Length < 4 || f[0].Length == 0 || !WebUrl(f[2])) continue;
                 string name = f[1], url = f[2];
                 if (s_items.TryGetValue(name, out var old) && old.Url == url) continue;
                 var it = new Item { Kind = f[0][0], Name = name, Url = url };
@@ -81,9 +81,13 @@ namespace RustyCrowd
         // ---------------------------------------------------------------------------------------- Laden
         private static string FileFor(Item it)
         {
-            string ext = Path.GetExtension(new Uri(it.Url).AbsolutePath); if (string.IsNullOrEmpty(ext)) ext = it.Kind == 'v' ? ".mp4" : ".ogg";
-            return Path.Combine(Dir, it.Name + "_" + ((uint)it.Url.GetHashCode()).ToString("x8") + ext);
+            // name and url come from the server: only plain characters and media file types, so nothing can end up outside this folder
+            string ext = Path.GetExtension(new Uri(it.Url).AbsolutePath).ToLowerInvariant(); if (Array.IndexOf(Types, ext) < 0) ext = it.Kind == 'v' ? ".mp4" : ".ogg";
+            var n = new System.Text.StringBuilder(); foreach (char c in it.Name) if (n.Length < 60) n.Append(char.IsLetterOrDigit(c) || c == '-' || c == '_' ? c : '_');
+            return Path.Combine(Dir, n + "_" + ((uint)it.Url.GetHashCode()).ToString("x8") + ext);
         }
+        private static readonly string[] Types = { ".mp4", ".webm", ".ogg", ".mp3", ".wav", ".jpg", ".png" };
+        private static bool WebUrl(string url) { return Uri.TryCreate(url, UriKind.Absolute, out var u) && (u.Scheme == Uri.UriSchemeHttps || u.Scheme == Uri.UriSchemeHttp); }
         private IEnumerator LoadAll()
         {
             try { Directory.CreateDirectory(Dir); } catch { }

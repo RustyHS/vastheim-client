@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.6
+- Security fix: the names of event videos and sounds that a server sends are now checked before they are saved. Before this, a
+  malicious server could have written a file outside the cache folder. Please update, even if you only play on Vastheim.
+
 ## 0.6.4
 Everything for the next test. 0.6.3 was never released on its own, it is in here too (see below).
 New things only do something on a server that switches them on.
